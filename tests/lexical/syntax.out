@@ -11,42 +11,42 @@ sym 7 function write 1:44:8-44:13 1:44:1-44:104 in - | pub fn write(path: List[u
 sym 8 function append 1:45:8-45:14 1:45:1-45:104 in - | pub fn append(path: List[u8], data: List[u8]) -> Result[bool, String] uses fs
 sym 9 function stat 1:53:8-53:12 1:53:1-53:92 in - | pub fn stat(path: List[u8]) -> Result[fd.Stat, String] uses fs
 sym 10 function lstat 1:56:8-56:13 1:56:1-56:94 in - | pub fn lstat(path: List[u8]) -> Result[fd.Stat, String] uses fs
-sym 11 function read_range 1:62:8-62:18 1:62:1-82:2 in - | pub fn read_range(path: List[u8], offset: i64, max: i64) -> Result[List[u8], String] uses io, fs
-sym 12 type FsStats 1:86:10-86:17 1:86:1-86:156 in - | pub type FsStats = { block_size: i64, total_bytes: i64, free_bytes: i64, available_bytes: i64, total_inodes: i64, free_inodes: i64, available_inodes: i64 }
-sym 13 field block_size 1:86:22-86:32 1:86:22-86:37 in 12 | block_size: i64
-sym 14 field total_bytes 1:86:39-86:50 1:86:39-86:55 in 12 | total_bytes: i64
-sym 15 field free_bytes 1:86:57-86:67 1:86:57-86:72 in 12 | free_bytes: i64
-sym 16 field available_bytes 1:86:74-86:89 1:86:74-86:94 in 12 | available_bytes: i64
-sym 17 field total_inodes 1:86:96-86:108 1:86:96-86:113 in 12 | total_inodes: i64
-sym 18 field free_inodes 1:86:115-86:126 1:86:115-86:131 in 12 | free_inodes: i64
-sym 19 field available_inodes 1:86:133-86:149 1:86:133-86:154 in 12 | available_inodes: i64
-sym 20 function statvfs 1:89:8-89:15 1:89:1-96:2 in - | pub fn statvfs(path: List[u8]) -> Result[FsStats, String] uses fs
-sym 21 function chmod 1:128:8-128:13 1:128:1-134:2 in - | pub fn chmod(path: List[u8], mode: u32) -> Result[bool, String] uses fs
-sym 22 function write_mode 1:151:8-151:18 1:151:1-151:131 in - | pub fn write_mode(path: List[u8], data: List[u8], mode: u32) -> Result[bool, String] uses fs
-sym 23 function append_mode 1:154:8-154:19 1:154:1-154:131 in - | pub fn append_mode(path: List[u8], data: List[u8], mode: u32) -> Result[bool, String] uses fs
-sym 24 type Lock 1:163:10-163:14 1:163:1-163:28 in - | pub type Lock = { fd: i32 }
-sym 25 field fd 1:163:19-163:21 1:163:19-163:26 in 24 | fd: i32
-sym 26 method drop 1:166:8-166:12 1:166:5-168:6 in 24 | fn drop(inout self)
-sym 27 function lock 1:199:8-199:12 1:199:1-208:2 in - | pub fn lock(path: List[u8], exclusive: bool) -> Result[Lock, String] uses fs
-sym 28 function try_lock 1:211:8-211:16 1:211:1-224:2 in - | pub fn try_lock(path: List[u8], exclusive: bool) -> Result[Option[Lock], String] uses fs
-sym 29 function lock_until 1:229:8-229:18 1:229:1-250:2 in - | pub fn lock_until(path: List[u8], exclusive: bool, dl: time.Deadline) -> Result[Option[Lock], String] uses fs, clock
-sym 30 function kind 1:252:8-252:12 1:252:1-261:2 in - | pub fn kind(path: List[u8]) -> Kind uses fs
-sym 31 function exists 1:263:8-263:14 1:263:1-268:2 in - | pub fn exists(path: List[u8]) -> bool uses fs
-sym 32 function is_dir 1:271:8-271:14 1:271:1-274:2 in - | pub fn is_dir(path: List[u8]) -> bool uses fs
-sym 33 function list 1:277:8-277:12 1:277:1-282:2 in - | pub fn list(path: List[u8]) -> Result[List[List[u8]], String] uses fs
-sym 34 function sort 1:285:8-285:12 1:285:1-298:2 in - | pub fn sort(xs: List[List[u8]]) -> List[List[u8]]
-sym 35 function mkdir_all 1:301:8-301:17 1:301:1-313:2 in - | pub fn mkdir_all(path: List[u8]) -> Result[bool, String] uses fs
-sym 36 function remove_all 1:317:8-317:18 1:317:1-332:2 in - | pub fn remove_all(path: List[u8]) -> Result[bool, String] uses fs
-sym 37 function symlink 1:335:8-335:15 1:335:1-343:2 in - | pub fn symlink(target: List[u8], link: List[u8]) -> Result[bool, String] uses fs
-sym 38 function cwd 1:345:8-345:11 1:345:1-349:2 in - | pub fn cwd() -> Result[List[u8], String] uses fs
-sym 39 function absolute 1:352:8-352:16 1:352:1-355:2 in - | pub fn absolute(p: List[u8]) -> Result[List[u8], String] uses fs
-sym 40 function canonical 1:358:8-358:17 1:358:1-363:2 in - | pub fn canonical(p: List[u8]) -> Result[List[u8], String] uses fs
-sym 41 function normalize 1:366:8-366:17 1:366:1-389:2 in - | pub fn normalize(p: List[u8]) -> List[u8]
-sym 42 function rename 1:391:8-391:14 1:391:1-399:2 in - | pub fn rename(from: List[u8], to: List[u8]) -> Result[bool, String] uses fs
-sym 43 function copy_all 1:402:8-402:16 1:402:1-417:2 in - | pub fn copy_all(from: List[u8], to: List[u8], skip: List[List[u8]]) -> Result[bool, String] uses fs
-sym 44 function walk 1:420:8-420:12 1:420:1-425:2 in - | pub fn walk(root: List[u8], skip: List[List[u8]]) -> Result[List[List[u8]], String] uses fs
-sym 45 function join 1:448:8-448:12 1:448:1-454:2 in - | pub fn join(a: List[u8], b: List[u8]) -> List[u8]
-sym 46 function dirname 1:457:8-457:15 1:457:1-471:2 in - | pub fn dirname(p: List[u8]) -> List[u8]
+sym 11 function read_range 1:62:8-62:18 1:62:1-76:2 in - | pub fn read_range(path: List[u8], offset: i64, max: i64) -> Result[List[u8], String] uses io, fs
+sym 12 type FsStats 1:80:10-80:17 1:80:1-80:156 in - | pub type FsStats = { block_size: i64, total_bytes: i64, free_bytes: i64, available_bytes: i64, total_inodes: i64, free_inodes: i64, available_inodes: i64 }
+sym 13 field block_size 1:80:22-80:32 1:80:22-80:37 in 12 | block_size: i64
+sym 14 field total_bytes 1:80:39-80:50 1:80:39-80:55 in 12 | total_bytes: i64
+sym 15 field free_bytes 1:80:57-80:67 1:80:57-80:72 in 12 | free_bytes: i64
+sym 16 field available_bytes 1:80:74-80:89 1:80:74-80:94 in 12 | available_bytes: i64
+sym 17 field total_inodes 1:80:96-80:108 1:80:96-80:113 in 12 | total_inodes: i64
+sym 18 field free_inodes 1:80:115-80:126 1:80:115-80:131 in 12 | free_inodes: i64
+sym 19 field available_inodes 1:80:133-80:149 1:80:133-80:154 in 12 | available_inodes: i64
+sym 20 function statvfs 1:83:8-83:15 1:83:1-90:2 in - | pub fn statvfs(path: List[u8]) -> Result[FsStats, String] uses fs
+sym 21 function chmod 1:122:8-122:13 1:122:1-128:2 in - | pub fn chmod(path: List[u8], mode: u32) -> Result[bool, String] uses fs
+sym 22 function write_mode 1:145:8-145:18 1:145:1-145:131 in - | pub fn write_mode(path: List[u8], data: List[u8], mode: u32) -> Result[bool, String] uses fs
+sym 23 function append_mode 1:148:8-148:19 1:148:1-148:131 in - | pub fn append_mode(path: List[u8], data: List[u8], mode: u32) -> Result[bool, String] uses fs
+sym 24 type Lock 1:157:10-157:14 1:157:1-157:28 in - | pub type Lock = { fd: i32 }
+sym 25 field fd 1:157:19-157:21 1:157:19-157:26 in 24 | fd: i32
+sym 26 method drop 1:160:8-160:12 1:160:5-162:6 in 24 | fn drop(inout self)
+sym 27 function lock 1:193:8-193:12 1:193:1-202:2 in - | pub fn lock(path: List[u8], exclusive: bool) -> Result[Lock, String] uses fs
+sym 28 function try_lock 1:205:8-205:16 1:205:1-218:2 in - | pub fn try_lock(path: List[u8], exclusive: bool) -> Result[Option[Lock], String] uses fs
+sym 29 function lock_until 1:223:8-223:18 1:223:1-244:2 in - | pub fn lock_until(path: List[u8], exclusive: bool, dl: time.Deadline) -> Result[Option[Lock], String] uses fs, clock
+sym 30 function kind 1:246:8-246:12 1:246:1-255:2 in - | pub fn kind(path: List[u8]) -> Kind uses fs
+sym 31 function exists 1:257:8-257:14 1:257:1-262:2 in - | pub fn exists(path: List[u8]) -> bool uses fs
+sym 32 function is_dir 1:265:8-265:14 1:265:1-268:2 in - | pub fn is_dir(path: List[u8]) -> bool uses fs
+sym 33 function list 1:271:8-271:12 1:271:1-276:2 in - | pub fn list(path: List[u8]) -> Result[List[List[u8]], String] uses fs
+sym 34 function sort 1:279:8-279:12 1:279:1-292:2 in - | pub fn sort(xs: List[List[u8]]) -> List[List[u8]]
+sym 35 function mkdir_all 1:295:8-295:17 1:295:1-307:2 in - | pub fn mkdir_all(path: List[u8]) -> Result[bool, String] uses fs
+sym 36 function remove_all 1:311:8-311:18 1:311:1-326:2 in - | pub fn remove_all(path: List[u8]) -> Result[bool, String] uses fs
+sym 37 function symlink 1:329:8-329:15 1:329:1-337:2 in - | pub fn symlink(target: List[u8], link: List[u8]) -> Result[bool, String] uses fs
+sym 38 function cwd 1:339:8-339:11 1:339:1-343:2 in - | pub fn cwd() -> Result[List[u8], String] uses fs
+sym 39 function absolute 1:346:8-346:16 1:346:1-349:2 in - | pub fn absolute(p: List[u8]) -> Result[List[u8], String] uses fs
+sym 40 function canonical 1:352:8-352:17 1:352:1-357:2 in - | pub fn canonical(p: List[u8]) -> Result[List[u8], String] uses fs
+sym 41 function normalize 1:360:8-360:17 1:360:1-383:2 in - | pub fn normalize(p: List[u8]) -> List[u8]
+sym 42 function rename 1:385:8-385:14 1:385:1-393:2 in - | pub fn rename(from: List[u8], to: List[u8]) -> Result[bool, String] uses fs
+sym 43 function copy_all 1:396:8-396:16 1:396:1-411:2 in - | pub fn copy_all(from: List[u8], to: List[u8], skip: List[List[u8]]) -> Result[bool, String] uses fs
+sym 44 function walk 1:414:8-414:12 1:414:1-419:2 in - | pub fn walk(root: List[u8], skip: List[List[u8]]) -> Result[List[List[u8]], String] uses fs
+sym 45 function join 1:442:8-442:12 1:442:1-448:2 in - | pub fn join(a: List[u8], b: List[u8]) -> List[u8]
+sym 46 function dirname 1:451:8-451:15 1:451:1-465:2 in - | pub fn dirname(p: List[u8]) -> List[u8]
 sym 47 module fs 1:1:1-1:1 1:1:1-1:1 in - | ${EIDER_LANG}/std/fs.ei
 sym 48 module fs 0:3:8-3:16 0:3:1-3:16 in - | import "std/fs"
 sym 49 type Handler 0:5:6-5:13 0:5:1-5:42 in - | type Handler = fn(inout i32, i32) -> bool
@@ -228,16 +228,16 @@ ref 0:146:27-146:32 -> 127
 ref 0:146:44-146:49 -> 127
 ref 0:146:60-146:63 -> 132
 ref 0:146:64-146:68 -> 128
-type 1:86:22-86:32 i64
-type 1:86:39-86:50 i64
-type 1:86:57-86:67 i64
-type 1:86:74-86:89 i64
-type 1:86:96-86:108 i64
-type 1:86:115-86:126 i64
-type 1:86:133-86:149 i64
-type 1:98:7-98:14 i64
-type 1:115:7-115:15 u32
-type 1:163:19-163:21 i32
+type 1:80:22-80:32 i64
+type 1:80:39-80:50 i64
+type 1:80:57-80:67 i64
+type 1:80:74-80:89 i64
+type 1:80:96-80:108 i64
+type 1:80:115-80:126 i64
+type 1:80:133-80:149 i64
+type 1:92:7-92:14 i64
+type 1:109:7-109:15 u32
+type 1:157:19-157:21 i32
 type 0:8:18-8:19 i32
 type 0:8:26-8:30 Handler
 type 0:8:41-8:44 Ref[List[i32]]
