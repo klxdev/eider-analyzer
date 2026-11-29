@@ -71,7 +71,7 @@ sh tests/run.sh                                      # build, then the tests
 The toolchain is the one [`eider`](https://github.com/klxdev/eider-lang/blob/main/docs/site/tooling/eider.md)
 picks (`scripts/env.sh`): `$EIDER_TOOLCHAIN` (an installed toolchain's directory, or an
 eider-lang checkout for unreleased work), else the installed release for `eider.toml`'s
-`eider = "0.1"` (what `eider toolchain show` prints here). Install `eider` and the latest
+`eider = "0.8"` (what `eider toolchain show` prints here). Install `eider` and the latest
 toolchain with eider-lang's `install.sh --toolchain`; without either, the scripts stop with
 exit 2 and say so. The analyzer imports the compiler's modules (`import eiderc.ide`), so the
 toolchain must have `compiler/`: an eider-lang checkout does, and release toolchains do from
@@ -93,7 +93,7 @@ or directly when `eider` is not on the PATH).
 `target/toolchain/compiler`; core and std (including `io.read`, which the server reads stdin
 with) come from the same toolchain, so the compiler and std are always from one toolchain.
 
-json is [eider-json](https://github.com/klxdev/eider-json) 0.1.1, a git dependency.
+json is [eider-json](https://github.com/klxdev/eider-json) 0.8.0, a git dependency.
 `scripts/build.sh` fetches it offline through eider-pkg's `EIDER_PKG_OVERRIDE` (a local
 directory standing in for the repository; eider-lang's docs/site/tooling/eider-pkg.md):
 `$EIDER_JSON`, else the checkout `../eider-json`, else, when the toolchain is an eider-lang
@@ -105,11 +105,11 @@ fetches and hash-checks); else GitHub. With the override at the locked release,
 
 `VERSION` holds eider-analyzer's version, MAJOR.MINOR.PATCH (`CHANGELOG.md`);
 `eider-analyzer --version` prints it with the toolchain it was built with
-(`eider-analyzer 0.1.0 (eider 0.1.0)`), and the LSP `initialize` reply's `serverInfo` has it.
+(`eider-analyzer 0.8.1 (eider 0.8.1)`), and the LSP `initialize` reply's `serverInfo` has it.
 eider-analyzer ships with the Eider toolchain: its MAJOR.MINOR is always the toolchain's,
 its PATCH its own, for fixes between toolchain releases. `scripts/build.sh` stops (exit 2)
 when the toolchain's `VERSION` has another MAJOR.MINOR, or none; `eider.toml`'s
-`eider = "0.1"` makes the compiler say the same (E0811). `lsp_version.ei`, `eider.toml` and
+`eider = "0.8"` makes the compiler say the same (E0811). `lsp_version.ei`, `eider.toml` and
 `.claude-plugin/marketplace.json` carry the version too: `scripts/version.sh check` says
 whether they agree with `VERSION` (eider-lang's `scripts/check-tools.sh` runs it),
 `scripts/version.sh sync` writes `VERSION` into them. Releases are cut from eider-lang
