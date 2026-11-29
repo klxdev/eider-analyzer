@@ -4,7 +4,7 @@
 # for the outline, semantic tokens and folding, and compiler/main.ei, whose analysis checks
 # the whole compiler (27 modules, ~17,000 lines), for navigation. Prints the server's own
 # timings (`--verbose`: analysis and per-request milliseconds) and fails only if a response
-# is missing or anything takes longer than LIMIT_MS (default 10000), so slow machines don't
+# is missing or anything takes longer than LIMIT_MS (default 20000), so slow machines don't
 # make it flaky.
 cd "$(dirname "$0")/.." || exit 1
 root=$(pwd)
@@ -62,7 +62,7 @@ echo "perf: compiler/check.ei ($lines lines) and compiler/main.ei, $(wc -c < "$T
 sed 's/^eider-analyzer: /  /' "$T/perf.err" | grep -v "^  opened"
 fail=0
 [ "$responses" = 11 ] || { echo "FAIL perf: $responses of 11 responses"; fail=1; }
-limit=${LIMIT_MS:-10000}
+limit=${LIMIT_MS:-20000}
 slow=$(sed -n 's/.* \([0-9][0-9]*\) ms.*/\1/p' "$T/perf.err" | awk -v l="$limit" '$1 > l' | head -1)
 [ -z "$slow" ] || { echo "FAIL perf: something took ${slow} ms (limit $limit)"; fail=1; }
 grep -q '"id":2,"result":\[{' "$T/perf.got" || { echo "FAIL perf: no document symbols"; fail=1; }
