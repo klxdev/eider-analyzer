@@ -4,6 +4,22 @@ eider-analyzer's versions. It ships with the Eider toolchain: its MAJOR.MINOR is
 toolchain's (eider-lang's `VERSION`), its PATCH its own; before 1.0 a MINOR may break
 compatibility. The release process is eider-lang's `docs/site/tooling/releases.md`.
 
+## Unreleased (0.9.0)
+
+The editor features that were still missing after 0.7.1 (eider-lang#208). They need the Eider 0.9 compiler: `ide.analyze` reports the capabilities of each call (`caps`), and the help of E0101 lists the other unhandled values.
+
+- **Capability inlay hints.** `textDocument/inlayHint` shows what a call needs from its caller, after the call's closing parenthesis (` uses io, net`). On by default; `initializationOptions.capabilityHints: false` turns them off.
+- **All missing arms at once.** For a non-exhaustive `match` there is a second quick fix, "Add all N missing arms": one arm per unhandled value, the message's first, then the ones the help lists. When the compiler's list is cut (`...`) the title is "Add the N listed missing arms".
+- **Renaming a file.** New request `workspace/willRenameFiles` (advertised for `**/*.ei`): the edit rewrites the module path in the dotted imports of the renamed or moved file, the qualified uses when the last segment changes and the import has no `as`, and `entry`/`main` in eider.toml. The edit is all or nothing; when an importer cannot be rewritten with certainty the answer is `null` and the log says why (README, "Renaming a file"). The refusal of `textDocument/rename` on a module now says to rename the file.
+- **A workspace index.** `workspace/symbol` also finds the symbols of files nobody has open: every `.ei` file under the workspace folders is scanned lexically on the first request, and again when it changes (`lsp_index.ei`; README, "The workspace index"). The server registers a watcher for `**/*.ei` when the client supports dynamic registration, and takes `workspace/didCreateFiles`, `didRenameFiles` and `didDeleteFiles`.
+- **Debug lenses.** `Debug test` next to `Run test`, and `Debug` on `fn main`: the client command `eider.debug`, whose argument has the build command line (`eiderc build [--test] -g --no-opt`), the program, its arguments and environment. New `workspace/executeCommand` command `eider.debugConfig` returns the `lldb-dap` launch configuration, with the toolchain's lldb printers in `preRunCommands`. No Eider debug adapter is involved (README, "Debugging").
+
+What a client must do: nothing for the hints, the quick fix and the index. For file renames it must support `workspace.fileOperations.willRename`. For debugging it must implement the command `eider.debug` (create `dir`, run `build`, ask for `eider.debugConfig`, start the debugger). `eider.runTest` can now run one test: `eiderc test <file> --filter <name>`.
+
+Changed results that a client may notice: the `initialize` reply has `executeCommandProvider` and `workspace.fileOperations`; `textDocument/codeLens` returns two lenses per test and one on `main`; `workspace/symbol` returns symbols of files that are not open.
+
+Tests: sessions `capabilities`, `capabilities_off`, `match_arms`, `module_rename`, `workspace_index` and `debug`; `tests/index.sh` (the index after files change on disk); `tests/perf.sh` also times the index of the compiler's directory. In the goldens, a path of this repository outside `tests/` is written `${REPO}`.
+
 ## 0.8.1
 
 For Eider 0.8.1: `std/serial` is now `std/serialization` and the attribute `@[serial(...)]` is `@[serialization(...)]` (#207; the old names are removed, no alias). Sources that name the module or the attribute are migrated; nothing else changes.
