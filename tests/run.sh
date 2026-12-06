@@ -11,10 +11,11 @@
 # frames it). stdout is deframed to one message per line and compared with <name>.out;
 # stderr (the server's log) with <name>.err when that file exists; the exit code with the
 # `# exit N` line of the script (default 0); paths into the toolchain are written
-# ${EIDER_LANG}. The toolchain is scripts/env.sh's ($EIDER_TOOLCHAIN, else the one `eider`
-# picks). tests/debounce.sh, tests/clean.sh (no diagnostics on the toolchain's std/, and
-# examples/ when it is an eider-lang checkout), tests/lexical.sh (the lexical stand-in) and
-# tests/perf.sh are run after the sessions.
+# ${EIDER_LANG} and other paths of this repository ${REPO}. The toolchain is
+# scripts/env.sh's ($EIDER_TOOLCHAIN, else the one `eider` picks). tests/debounce.sh,
+# tests/clean.sh (no diagnostics on the toolchain's std/, and examples/ when it is an
+# eider-lang checkout), tests/lexical.sh (the lexical stand-in), tests/index.sh (the
+# workspace index after files change) and tests/perf.sh are run after the sessions.
 cd "$(dirname "$0")/.." || exit 1
 root=$(pwd)
 if [ -z "$NOBUILD" ]; then
@@ -39,8 +40,9 @@ for s in tests/sessions/*.jsonl; do
   "$server" --sync < "$T/$name.in" > "$T/$name.raw" 2> "$T/$name.stderr"
   code=$?
   # the toolchain's files (std, core) as ${EIDER_LANG}: the checkout, or target/ when the
-  # server finds the toolchain above its own directory (EIDER_ROOT unset)
-  "$wire" deframe "$root/tests" < "$T/$name.raw" | sed -e "s|$toolchain/|\${EIDER_LANG}/|g" -e "s|$root/target/|\${EIDER_LANG}/|g" > "$T/$name.got"
+  # server finds the toolchain above its own directory (EIDER_ROOT unset); then what is left
+  # of this repository's path (the package root of a fixture outside every package) as ${REPO}
+  "$wire" deframe "$root/tests" < "$T/$name.raw" | sed -e "s|$toolchain/|\${EIDER_LANG}/|g" -e "s|$root/target/|\${EIDER_LANG}/|g" -e "s|$root|\${REPO}|g" > "$T/$name.got"
   sed "s|$root/tests|\${ROOT}|g" "$T/$name.stderr" > "$T/$name.errgot"
   if [ -n "$BLESS" ]; then
     cp "$T/$name.got" "tests/sessions/$name.out"
@@ -57,6 +59,7 @@ done
 sh tests/debounce.sh || fail=1
 sh tests/clean.sh || fail=1
 sh tests/lexical.sh || fail=1
+sh tests/index.sh || fail=1
 sh tests/perf.sh || fail=1
 [ $fail = 0 ] && echo "ALL PASSED"
 exit $fail

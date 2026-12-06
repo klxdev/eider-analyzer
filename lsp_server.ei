@@ -18,6 +18,8 @@ import eider_analyzer.lsp_rpc as rpc
 import eider_analyzer.lsp_features as feat
 import eider_analyzer.lsp_edit as edit
 import eider_analyzer.lsp_analysis as analysis
+import eider_analyzer.lsp_index as index
+import eider_analyzer.lsp_modules as modules
 import eider_analyzer.lsp_version as ver
 
 pub type Doc = { uri: List[u8], path: List[u8], version: i64, text: List[u8], starts: List[u32], dirty: bool, root: List[u8] }
@@ -37,10 +39,20 @@ pub type S = {
     exit_code: i32,
     exiting: bool,
     analyses: u64,
+    /// `initializationOptions.capabilityHints` (default true): inlay hints for the
+    /// capabilities a call needs
+    cap_hints: bool,
+    /// the client registers file watchers on request (`workspace.didChangeWatchedFiles.
+    /// dynamicRegistration`): asked for `**/*.ei` once initialized
+    watch: bool,
+    /// the client accepted that registration: file events will come
+    watched: bool,
+    /// the workspace index (lsp_index.ei), built by the first request that needs it
+    index: index.Index,
 }
 
 pub fn new_state(sync: bool, verbose: bool) -> S {
-    S(List.new(), List.new(), false, false, sync, verbose, List.new(), 0, false, 0)
+    S(List.new(), List.new(), false, false, sync, verbose, List.new(), 0, false, 0, true, false, false, index.new())
 }
 
 const NONE: u32 = 4294967295
@@ -312,8 +324,9 @@ pub fn handle(inout s: S, body: List[u8]) uses io, fs, net, clock {
     let id = if has_id { json.write(d, idn) } else { sys.lit("null") }
     let mn = g(d, root, "method")
     if mn == NONE {
-        // a response to a request of ours (we send none) or garbage
+        // a response to a request of ours (client/registerCapability) or garbage
         if !has_id { rpc.log_s("invalid message: no method and no id") }
+        if has_id && is(id, "\"eider-watch\"") && g(d, root, "error") == NONE { s.watched = true }
         return
     }
     let method = match json.as_str(d, mn) {
@@ -357,7 +370,18 @@ pub fn handle(inout s: S, body: List[u8]) uses io, fs, net, clock {
 }
 
 fn notification(inout s: S, method: List[u8], d: json.Doc, params: u32) uses io, fs, net, clock {
-    if is(method, "initialized") { return }
+    if is(method, "initialized") {
+        // file events keep the workspace index current without walking the directories
+        if s.watch {
+            let reg = sys.lit("{{\"registrations\":[{{\"id\":\"eider-watch\",\"method\":\"workspace/didChangeWatchedFiles\",\"registerOptions\":{{\"watchers\":[{{\"globPattern\":\"**/*.ei\"}}]}}}}]}}")
+            rpc.send(rpc.request(sys.lit("\"eider-watch\""), "client/registerCapability", reg))
+        }
+        return
+    }
+    if is(method, "workspace/didChangeWatchedFiles") || is(method, "workspace/didCreateFiles") || is(method, "workspace/didRenameFiles") || is(method, "workspace/didDeleteFiles") {
+        s.index.stale = true
+        return
+    }
     if is(method, "textDocument/didOpen") {
         let td = g(d, params, "textDocument")
         let uri = gs(d, td, "uri")
@@ -407,6 +431,7 @@ fn notification(inout s: S, method: List[u8], d: json.Doc, params: u32) uses io,
     if is(method, "textDocument/didSave") {
         // a saved file can change what its importers see: re-analyse every open document
         let uri = uri_param(d, params)
+        s.index.stale = true
         for k in 0..s.docs.len() {
             let mut doc = s.docs[k].copy()
             doc.dirty = true
@@ -457,6 +482,10 @@ fn request(inout s: S, method: List[u8], d: json.Doc, params: u32, id: List[u8])
         if s.initialized { return rpc.error(id, rpc.INVALID_REQUEST, sys.lit("initialize was already called")) }
         s.initialized = true
         roots_from(inout s, d, params)
+        let hints = json.as_bool(d, g(d, g(d, params, "initializationOptions"), "capabilityHints"))
+        s.cap_hints = hints.unwrap_or(true)
+        let ws = g(d, g(d, params, "capabilities"), "workspace")
+        s.watch = json.as_bool(d, g(d, g(d, ws, "didChangeWatchedFiles"), "dynamicRegistration")).unwrap_or(false)
         return rpc.result(id, capabilities())
     }
     if is(method, "shutdown") {
@@ -470,8 +499,13 @@ fn request(inout s: S, method: List[u8], d: json.Doc, params: u32, id: List[u8])
             if s.docs[k].dirty || !s.slots[k].has { analyze_doc(inout s, k as u32) }
             rs.push(s.slots[k].res)
         }
-        return rpc.result(id, edit.workspace_symbols(rs, gs(d, params, "query"), s.roots))
+        ensure_index(inout s)
+        let mut open: List[List[u8]] = List.new()
+        for dd in s.docs { open.push(analysis.norm(dd.path)) }
+        return rpc.result(id, edit.workspace_symbols(rs, gs(d, params, "query"), s.roots, s.index, open))
     }
+    if is(method, "workspace/willRenameFiles") { return rpc.result(id, will_rename(inout s, d, params)) }
+    if is(method, "workspace/executeCommand") { return execute(inout s, id, d, params) }
     let uri = uri_param(d, params)
     let is_doc_request = bytes.starts_with(method, sys.lit("textDocument/")) || is(method, "eider/expand")
     if !is_doc_request { return rpc.error(id, rpc.METHOD_NOT_FOUND, unknown(method)) }
@@ -518,13 +552,159 @@ fn request(inout s: S, method: List[u8], d: json.Doc, params: u32, id: List[u8])
     }
     if is(method, "textDocument/rename") { return rename(inout s, id, res, d, params) }
     if is(method, "textDocument/signatureHelp") { return rpc.result(id, edit.signature_help(res, pos_param(d, params))) }
-    if is(method, "textDocument/codeLens") { return rpc.result(id, edit.code_lenses(res)) }
+    if is(method, "textDocument/codeLens") {
+        let i = find_doc(s, uri)
+        let doc = s.docs[i as usize]
+        return rpc.result(id, edit.code_lenses(res, doc.path, doc.root))
+    }
     let rg = g(d, params, "range")
     let a = range_pos(d, rg, "start")
     let b = range_pos(d, rg, "end")
-    if is(method, "textDocument/inlayHint") { return rpc.result(id, edit.inlay_hints(res, a.line, b.line)) }
+    if is(method, "textDocument/inlayHint") { return rpc.result(id, edit.inlay_hints(res, a.line, b.line, s.cap_hints)) }
     // textDocument/codeAction
     rpc.result(id, edit.merge_actions(feat.code_actions(res, a.line, b.line), edit.match_arm_actions(res, a.line, b.line)))
+}
+
+// ---- the workspace index, file renames, debugging
+
+fn has_manifest(dir: List[u8]) -> bool uses fs {
+    let mut toml = dir.copy()
+    if !bytes.ends_with(toml, sys.lit("/")) { toml.push(47) }
+    bytes.append(inout toml, sys.lit("eider.toml"))
+    fs.exists(toml)
+}
+
+/// `r` added to `roots` unless it is one of them or below one; roots below it are dropped.
+fn add_root(inout roots: List[List[u8]], r: List[u8]) {
+    let root = analysis.norm(r)
+    if root.len() == 0 { return }
+    let mut below = root.copy()
+    if below[below.len() - 1] != 47 { below.push(47) }
+    let mut kept: List[List[u8]] = List.new()
+    for x in roots {
+        let mut xb = x.copy()
+        if xb[xb.len() - 1] != 47 { xb.push(47) }
+        if bytes.starts_with(below, xb) { return }
+        if !bytes.starts_with(xb, below) { kept.push(x) }
+    }
+    kept.push(root)
+    roots = kept
+}
+
+/// Whether `path` is in one of the workspace folders.
+fn in_workspace(s: S, path: List[u8]) -> bool {
+    for r in s.roots {
+        let mut below = analysis.norm(r)
+        if below.len() == 0 { continue }
+        if below[below.len() - 1] != 47 { below.push(47) }
+        if bytes.starts_with(path, below) { return true }
+    }
+    false
+}
+
+/// The directories the index covers: the workspace folders, and for an open document that
+/// is in none of them its package root (the nearest directory with eider.toml). A document
+/// inside a workspace folder adds nothing: the folders are the workspace the client chose,
+/// also when a folder is only a part of a package.
+fn index_roots(s: S) -> List[List[u8]] uses fs {
+    let mut roots: List[List[u8]] = List.new()
+    for r in s.roots { add_root(inout roots, r) }
+    for doc in s.docs {
+        if !in_workspace(s, doc.path) && has_manifest(doc.root) { add_root(inout roots, doc.root) }
+    }
+    roots
+}
+
+/// Build the index, or bring it up to date: when its roots changed and when a file event
+/// or a save said the disk changed. A client that sends no file events (it did not accept
+/// the registration of `initialized`) still sees new and changed files: the directories are
+/// walked again by a request that comes two seconds after the last walk, or twenty times
+/// the walk's duration when that is longer (a slow disk is not walked all the time).
+fn ensure_index(inout s: S) uses io, fs, clock {
+    let roots = index_roots(s)
+    let t0 = now_ms()
+    let mut wait: u64 = s.index.cost * 20
+    if wait < 2000 { wait = 2000 }
+    let recent = s.watched || t0 - s.index.walked < wait
+    if s.index.built && !s.index.stale && recent && index.same_roots(s.index.roots, roots) { return }
+    let before = s.index.scans
+    let mut ix = s.index
+    index.refresh(inout ix, roots)
+    ix.walked = now_ms()
+    ix.cost = ix.walked - t0
+    s.index = ix
+    if s.verbose {
+        let mut l = sys.lit("indexed ")
+        bytes.append(inout l, bytes.from_u64(s.index.entries.len() as u64))
+        bytes.append(inout l, sys.lit(" files ("))
+        bytes.append(inout l, bytes.from_u64(s.index.scans - before))
+        bytes.append(inout l, sys.lit(" scanned) in "))
+        bytes.append(inout l, bytes.from_u64(s.index.cost))
+        bytes.append(inout l, sys.lit(" ms"))
+        rpc.log(l)
+    }
+}
+
+/// `workspace/willRenameFiles`: the WorkspaceEdit that rewrites the imports (and qualified
+/// uses) of each renamed `.ei` file in the workspace's other files (lsp_modules.ei), or
+/// `null`: nothing imports them, or an importer cannot be rewritten with certainty (the log
+/// says which). The files searched are the index's, and the package of each renamed file.
+fn will_rename(inout s: S, d: json.Doc, params: u32) -> List[u8] uses io, fs, clock {
+    let files = g(d, params, "files")
+    let mut olds: List[List[u8]] = List.new()
+    let mut news: List[List[u8]] = List.new()
+    let mut roots = index_roots(s)
+    for k in 0..json.len(d, files) {
+        let f = json.at(d, files, k).unwrap_or(NONE)
+        let old = analysis.norm(t.uri_to_path(gs(d, f, "oldUri")))
+        let new = analysis.norm(t.uri_to_path(gs(d, f, "newUri")))
+        if old.len() == 0 || new.len() == 0 { continue }
+        olds.push(old)
+        news.push(new)
+        let pk = analysis.package_of(old)
+        if pk.dir.len() > 0 && has_manifest(pk.dir) { add_root(inout roots, pk.dir) } else if roots.len() == 0 { add_root(inout roots, t.dir_of(old)) }
+    }
+    if olds.len() == 0 { return sys.lit("null") }
+    let mut paths: List[List[u8]] = List.new()
+    let mut texts: List[List[u8]] = List.new()
+    for dd in s.docs {
+        paths.push(analysis.norm(dd.path))
+        texts.push(dd.text)
+    }
+    let r = modules.rename_edits(olds, news, index.files(roots), paths, texts)
+    if !r.ok {
+        let mut l = sys.lit("willRenameFiles: no edit: ")
+        bytes.append(inout l, r.why)
+        rpc.log(l)
+    }
+    r.json
+}
+
+/// The toolchain's lldb printers (debug/eider_lldb.py), or empty when it ships none.
+fn lldb_printers() -> List[u8] uses io, fs {
+    let p = analysis.toolchain_file(sys.lit("debug/eider_lldb.py"))
+    if fs.exists(p) { return p }
+    List.new()
+}
+
+/// `workspace/executeCommand`. `eider.debugConfig`: its argument is the object of a debug
+/// lens (lsp_edit.debug_target), of which `uri` and `test` are read (a test's name; none:
+/// the program); the result is the lldb-dap launch configuration (lsp_edit.debug_config).
+/// The document need not be open.
+fn execute(inout s: S, id: List[u8], d: json.Doc, params: u32) -> List[u8] uses io, fs {
+    let command = gs(d, params, "command")
+    if !is(command, "eider.debugConfig") {
+        let mut w = sys.lit("unknown command ")
+        bytes.append(inout w, command)
+        return rpc.error(id, rpc.INVALID_PARAMS, w)
+    }
+    let arg = json.at(d, g(d, params, "arguments"), 0).unwrap_or(NONE)
+    let uri = gs(d, arg, "uri")
+    if uri.len() == 0 { return rpc.error(id, rpc.INVALID_PARAMS, sys.lit("eider.debugConfig takes one argument, an object with `uri` (and `test`, a test's name)")) }
+    let path = t.uri_to_path(uri)
+    let tn = g(d, arg, "test")
+    let is_test = tn != NONE && json.kind(d, tn) == json.STRING
+    rpc.result(id, edit.debug_config(path, package_root(s, path), is_test, gs(d, arg, "test"), lldb_printers()))
 }
 
 fn count_code(xs: List[m.Diag], code: List[u8]) -> u32 {
@@ -616,6 +796,19 @@ fn capabilities() -> List[u8] {
     bytes.append(inout o, sys.lit("\"documentSymbolProvider\":true,\"documentFormattingProvider\":true,\"foldingRangeProvider\":true,"))
     bytes.append(inout o, sys.lit("\"codeActionProvider\":{{\"codeActionKinds\":[\"quickfix\"]}},"))
     bytes.append(inout o, sys.lit("\"renameProvider\":{{\"prepareProvider\":true}},\"workspaceSymbolProvider\":true,"))
+    bytes.append(inout o, sys.lit("\"executeCommandProvider\":{{\"commands\":[\"eider.debugConfig\"]}},"))
+    // file operations on `.ei` files: the edits of a rename, and events that refresh the index
+    let ei = sys.lit("{{\"filters\":[{{\"scheme\":\"file\",\"pattern\":{{\"glob\":\"**/*.ei\",\"matches\":\"file\"}}}}]}}")
+    bytes.append(inout o, sys.lit("\"workspace\":{{\"fileOperations\":{{"))
+    let mut first = true
+    for op in ["willRename", "didCreate", "didRename", "didDelete"] {
+        if !first { o.push(44) }
+        first = false
+        json.quote_into(inout o, sys.lit(op))
+        o.push(58)
+        bytes.append(inout o, ei)
+    }
+    bytes.append(inout o, sys.lit("}}}},"))
     bytes.append(inout o, sys.lit("\"signatureHelpProvider\":{{\"triggerCharacters\":[\"(\",\",\"]}},"))
     bytes.append(inout o, sys.lit("\"inlayHintProvider\":true,\"codeLensProvider\":{{\"resolveProvider\":false}},"))
     bytes.append(inout o, sys.lit("\"completionProvider\":{{\"triggerCharacters\":[\".\"]}},"))

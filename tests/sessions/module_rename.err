@@ -1,0 +1,4 @@
+eider-analyzer: willRenameFiles: no edit: ${ROOT}/fixtures/modules/legacy.ei: imports the file with a quoted import
+eider-analyzer: willRenameFiles: no edit: ${ROOT}/fixtures/modules/my-util.ei: the new file name is not a module name (an identifier that is not a keyword)
+eider-analyzer: willRenameFiles: no edit: ${ROOT}/fixtures/modules/match.ei: the new file name is not a module name (an identifier that is not a keyword)
+eider-analyzer: willRenameFiles: no edit: ${ROOT}/fixtures/util2.ei: the file moves out of its package

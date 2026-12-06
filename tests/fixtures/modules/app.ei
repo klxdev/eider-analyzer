@@ -1,0 +1,16 @@
+// the entry module of package `shop`: it imports the package's modules alone and in a group
+import shop.util
+import shop.{
+    lib.shapes as sh,
+    lib.prices,
+}
+
+fn total(n: i32) -> i32 { util.double(n) + prices.of(sh.Square(2)) }
+
+fn main() uses io {
+    print(total(util.one()))
+}
+
+test "total doubles" {
+    assert total(1) == 6
+}

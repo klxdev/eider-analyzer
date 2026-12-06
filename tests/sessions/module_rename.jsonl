@@ -1,0 +1,32 @@
+# workspace/willRenameFiles: the imports and qualified uses a file rename changes (fixtures/modules, package `shop`)
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":"file://${ROOT}/fixtures","capabilities":{}}}
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+# util.ei -> tools.ei, no document open: app.ei's import and its `util.` uses; report.ei has a local named `util`, so its import gets `as util`; eider.toml's `entry` names the file
+{"jsonrpc":"2.0","id":2,"method":"workspace/willRenameFiles","params":{"files":[{"oldUri":"file://${ROOT}/fixtures/modules/util.ei","newUri":"file://${ROOT}/fixtures/modules/tools.ei"}]}}
+# a member of a group with an alias (app.ei) and plain imports with and without one (report.ei, lib/prices.ei with its `shapes.` uses)
+{"jsonrpc":"2.0","id":3,"method":"workspace/willRenameFiles","params":{"files":[{"oldUri":"file://${ROOT}/fixtures/modules/lib/shapes.ei","newUri":"file://${ROOT}/fixtures/modules/lib/forms.ei"}]}}
+# a move to another directory: the paths change, the last segment and so the uses do not
+{"jsonrpc":"2.0","id":4,"method":"workspace/willRenameFiles","params":{"files":[{"oldUri":"file://${ROOT}/fixtures/modules/lib/shapes.ei","newUri":"file://${ROOT}/fixtures/modules/geo/shapes.ei"}]}}
+# the package's program: eider.toml's `main`
+{"jsonrpc":"2.0","id":5,"method":"workspace/willRenameFiles","params":{"files":[{"oldUri":"file://${ROOT}/fixtures/modules/app.ei","newUri":"file://${ROOT}/fixtures/modules/start.ei"}]}}
+# two files at once
+{"jsonrpc":"2.0","id":6,"method":"workspace/willRenameFiles","params":{"files":[{"oldUri":"file://${ROOT}/fixtures/modules/util.ei","newUri":"file://${ROOT}/fixtures/modules/lib/util.ei"},{"oldUri":"file://${ROOT}/fixtures/modules/lib/prices.ei","newUri":"file://${ROOT}/fixtures/modules/lib/costs.ei"}]}}
+# an open document's unsaved text is what the edits are for (app.ei with its imports two lines lower)
+!open fixtures/modules/app.ei 1
+!change fixtures/modules/app.ei 2 fixtures/modules/app.ei.edited
+{"jsonrpc":"2.0","id":7,"method":"workspace/willRenameFiles","params":{"files":[{"oldUri":"file://${ROOT}/fixtures/modules/util.ei","newUri":"file://${ROOT}/fixtures/modules/tools.ei"}]}}
+# no edit (null, and the log says why): a quoted import of the file (legacy.ei)
+{"jsonrpc":"2.0","id":8,"method":"workspace/willRenameFiles","params":{"files":[{"oldUri":"file://${ROOT}/fixtures/modules/lib/stock.ei","newUri":"file://${ROOT}/fixtures/modules/lib/store.ei"}]}}
+# a name that is not an identifier, and a keyword
+{"jsonrpc":"2.0","id":9,"method":"workspace/willRenameFiles","params":{"files":[{"oldUri":"file://${ROOT}/fixtures/modules/util.ei","newUri":"file://${ROOT}/fixtures/modules/my-util.ei"}]}}
+{"jsonrpc":"2.0","id":10,"method":"workspace/willRenameFiles","params":{"files":[{"oldUri":"file://${ROOT}/fixtures/modules/util.ei","newUri":"file://${ROOT}/fixtures/modules/match.ei"}]}}
+# out of the package
+{"jsonrpc":"2.0","id":11,"method":"workspace/willRenameFiles","params":{"files":[{"oldUri":"file://${ROOT}/fixtures/modules/util.ei","newUri":"file://${ROOT}/fixtures/util2.ei"}]}}
+# null without a log line: a file nothing imports, a file that is not Eider, no files
+{"jsonrpc":"2.0","id":12,"method":"workspace/willRenameFiles","params":{"files":[{"oldUri":"file://${ROOT}/fixtures/modules/report.ei","newUri":"file://${ROOT}/fixtures/modules/summary.ei"}]}}
+{"jsonrpc":"2.0","id":13,"method":"workspace/willRenameFiles","params":{"files":[{"oldUri":"file://${ROOT}/fixtures/modules/notes.md","newUri":"file://${ROOT}/fixtures/modules/readme.md"}]}}
+{"jsonrpc":"2.0","id":14,"method":"workspace/willRenameFiles","params":{"files":[]}}
+# a file event is taken without a reply
+{"jsonrpc":"2.0","method":"workspace/didRenameFiles","params":{"files":[{"oldUri":"file://${ROOT}/fixtures/modules/notes.md","newUri":"file://${ROOT}/fixtures/modules/readme.md"}]}}
+{"jsonrpc":"2.0","id":99,"method":"shutdown"}
+{"jsonrpc":"2.0","method":"exit"}

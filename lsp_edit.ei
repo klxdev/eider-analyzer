@@ -1,13 +1,12 @@
-// lsp_edit: the editing features (eider-lang #150, eider-analyzer #1): rename, signature help,
-// inlay hints, workspace symbols, code lenses on tests and the quick fix that adds a missing
-// match arm. Like lsp_features, every function takes one analysis (lsp_features.Res) and
+// lsp_edit: the editing features (eider-lang #150 and #208, eider-analyzer #1): rename,
+// signature help, inlay hints, workspace symbols, the run and debug code lenses and the quick
+// fixes that add the missing arms of a match. Like lsp_features, every function takes one analysis (lsp_features.Res) and
 // returns the JSON text of a `result`; they never fail: what cannot be answered is `null` or
 // an empty list (rename: a Plan that says why not).
 //
 // All of it is computed from what the compiler's ide API gives (symbols with their children,
-// references, the type of a binding, diagnostics) and the text; nothing here needs the
-// compiler to know more than it does. What it would need and does not have is listed in the
-// README ("Not provided").
+// references, the type of a binding, the capabilities of a call, diagnostics) and the text.
+// Workspace symbols also search the workspace index (lsp_index.ei).
 
 import core.sys
 import std.bytes
@@ -16,6 +15,7 @@ import eider_analyzer.lsp_model as m
 import eider_analyzer.lsp_text as t
 import eider_analyzer.lsp_rpc as rpc
 import eider_analyzer.lsp_features as feat
+import eider_analyzer.lsp_index as index
 
 fn lit(s: str) -> List[u8] { sys.lit(s) }
 
@@ -92,7 +92,7 @@ pub fn prepare(r: feat.Res, p: t.Pos, roots: List[List[u8]]) -> Plan {
     let h = feat.hit_at(r, p)
     if !h.found { return no(lit("there is nothing to rename at this position")) }
     let s = r.an.symbols[h.sym as usize]
-    if s.kind == m.SK_MODULE { return no(lit("a module cannot be renamed here: rename its file and fix the imports")) }
+    if s.kind == m.SK_MODULE { return no(lit("a module is renamed by renaming its file: the imports follow (workspace/willRenameFiles)")) }
     if s.kind == m.SK_TEST { return no(lit("a test is named by its string; edit the string")) }
     if is(s.name, "self") || is(s.name, "Self") || is(s.name, "_") { return no(lit("`self`, `Self` and `_` cannot be renamed")) }
     if !editable(r, roots, s.span.file) {
@@ -446,13 +446,15 @@ pub fn signature_help(r: feat.Res, p: t.Pos) -> List[u8] {
 
 // ---- inlay hints
 
+/// One inlay hint; `kind` 1 is a type, 2 a parameter, 0 neither (no `kind` member). The
+/// padding is on the left when `left`, else on the right.
 fn hint(inout o: List[u8], pos: t.Pos, label: List[u8], kind: u64, left: bool) {
     rpc.sep(inout o)
     o.push(123)
     rpc.key(inout o, "position")
     feat.pos_json(inout o, pos)
     rpc.kv_str(inout o, "label", label)
-    rpc.kv_num(inout o, "kind", kind)
+    if kind > 0 { rpc.kv_num(inout o, "kind", kind) }
     rpc.kv_raw(inout o, "paddingLeft", if left { lit("true") } else { lit("false") })
     rpc.kv_raw(inout o, "paddingRight", if left { lit("false") } else { lit("true") })
     o.push(125)
@@ -462,8 +464,10 @@ fn hint(inout o: List[u8], pos: t.Pos, label: List[u8], kind: u64, left: bool) {
 /// `let`/`let mut` binding that has no annotation (`: Point`, from the checker's type of the
 /// binding) and the name of the parameter in front of each positional argument of a call to
 /// a function, method, variant or record constructor (`by:`), not where the argument is
-/// the parameter's own name or a named argument.
-pub fn inlay_hints(r: feat.Res, first: u32, last: u32) -> List[u8] {
+/// the parameter's own name or a named argument. With `caps`, also the capabilities a call
+/// needs from its caller (` uses io, net`, after the call's closing parenthesis; the
+/// compiler's `caps`), for the calls whose name is in the lines.
+pub fn inlay_hints(r: feat.Res, first: u32, last: u32, caps: bool) -> List[u8] {
     let mut o = lit("[")
     if r.texts.len() == 0 { return lit("[]") }
     let text = r.texts[0]
@@ -511,8 +515,68 @@ pub fn inlay_hints(r: feat.Res, first: u32, last: u32) -> List[u8] {
             count += 1
         }
     }
+    if caps {
+        for c in r.an.caps {
+            if count >= 1000 { break }
+            if c.span.file != 0 || c.text.len() == 0 { continue }
+            if c.span.line == 0 || c.span.line - 1 < first || c.span.line - 1 > last { continue }
+            let e = t.offset_of(text, starts, c.span.end_line, c.span.end_col)
+            let mut label = lit("uses ")
+            bytes.append(inout label, c.text)
+            hint(inout o, t.pos_of_offset(text, starts, call_end(text, e)), label, 0, true)
+            count += 1
+        }
+    }
     o.push(93)
     o
+}
+
+/// The offset of the bracket that closes the one at `open` (strings and `//` comments are
+/// skipped), or None.
+fn close_of(text: List[u8], open: usize) -> Option[usize] {
+    let mut depth: u32 = 0
+    let mut i: usize = open.copy()
+    while i < text.len() {
+        let c = text[i]
+        if c == 34 {
+            i += 1
+            while i < text.len() && text[i] != 34 {
+                if text[i] == 92 { i += 1 }
+                i += 1
+            }
+            i += 1
+            continue
+        }
+        if c == 47 && i + 1 < text.len() && text[i + 1] == 47 {
+            while i < text.len() && text[i] != 10 { i += 1 }
+            continue
+        }
+        if c == 40 || c == 91 || c == 123 {
+            depth += 1
+        } else if c == 41 || c == 93 || c == 125 {
+            if depth <= 1 { return Some(i) }
+            depth -= 1
+        }
+        i += 1
+    }
+    None
+}
+
+/// Where the call whose name ends at `e` ends: after the `)` of its arguments (type
+/// arguments `[T]` may come first), or `e` when no argument list follows the name.
+fn call_end(text: List[u8], e: usize) -> usize {
+    let mut k: usize = e.copy()
+    if k < text.len() && text[k] == 91 {
+        match close_of(text, k) {
+            Some(x) => { k = x + 1 }
+            None => { return e }
+        }
+    }
+    if k >= text.len() || text[k] != 40 { return e }
+    match close_of(text, k) {
+        Some(x) => x + 1
+        None => e
+    }
 }
 
 // ---- workspace symbols
@@ -555,49 +619,54 @@ fn rank(name: List[u8], q: List[u8]) -> u32 {
     4
 }
 
-fn indexed(kind: u32) -> bool {
-    kind == m.SK_TYPE || kind == m.SK_VARIANT || kind == m.SK_FN || kind == m.SK_METHOD || kind == m.SK_CONST || kind == m.SK_TRAIT
-}
-
-/// `workspace/symbol`: the types, variants, functions, methods, constants and traits of the
-/// open documents' analyses (the modules they import included, the toolchain's not) whose name
-/// matches `query` (a case-insensitive subsequence; whole name, prefix, substring first), at
-/// most 200, each once. Only what has been analysed is searched: a file nobody has open or
-/// imports is not indexed.
-pub fn workspace_symbols(rs: List[feat.Res], query: List[u8], roots: List[List[u8]]) -> List[u8] {
+/// `workspace/symbol`: the types, variants, functions, methods, constants and traits whose
+/// name matches `query` (a case-insensitive subsequence; whole name, prefix, substring
+/// first), at most 200, each once. Two sources: the open documents' analyses (the modules
+/// they import included, the toolchain's not), then the workspace index `ix` (every `.ei`
+/// file under the workspace roots, from its text on disk; lsp_index.ei). A file in `open`
+/// (the open documents' paths) is taken from its analysis only: the buffer is newer than the
+/// disk. A symbol both sources have (same file, line and column) is listed once.
+pub fn workspace_symbols(rs: List[feat.Res], query: List[u8], roots: List[List[u8]], ix: index.Index, open: List[List[u8]]) -> List[u8] {
     let mut buckets: List[List[u64]] = List.new()
-    for _bi in 0..4 { buckets.push(List.new()) }
+    let mut ibuckets: List[List[u64]] = List.new()
+    for _bi in 0..4 {
+        buckets.push(List.new())
+        ibuckets.push(List.new())
+    }
     for ri in 0..rs.len() {
         let r = rs[ri]
         for si in 0..r.an.symbols.len() {
             let s = r.an.symbols[si]
-            if !indexed(s.kind) || feat.whole_module(s) { continue }
+            if !index.indexed(s.kind) || feat.whole_module(s) { continue }
             if !editable(r, roots, s.span.file) { continue }
             let k = rank(s.name, query)
             if k >= 4 { continue }
             buckets[k as usize].push((ri as u64) * 4294967296 + (si as u64))
         }
     }
+    for ei in 0..ix.entries.len() {
+        let e = ix.entries[ei]
+        let mut is_open = false
+        for p in open {
+            if bytes.eq(p, e.path) { is_open = true }
+        }
+        if is_open { continue }
+        for si in 0..e.syms.len() {
+            let k = rank(e.syms[si].name, query)
+            if k >= 4 { continue }
+            ibuckets[k as usize].push((ei as u64) * 4294967296 + (si as u64))
+        }
+    }
     let mut o = lit("[")
     let mut seen: List[List[u8]] = List.new()
-    for b in buckets {
-        for packed in b {
+    for bi in 0..4 {
+        for packed in buckets[bi as usize] {
             if seen.len() >= 200 { break }
             let ri = (packed / 4294967296) as usize
             let si = (packed % 4294967296) as usize
             let r = rs[ri]
             let s = r.an.symbols[si]
-            let mut key = r.an.files[s.span.file as usize].copy()
-            key.push(58)
-            bytes.append(inout key, bytes.from_u64(s.span.line as u64))
-            key.push(58)
-            bytes.append(inout key, bytes.from_u64(s.span.col as u64))
-            let mut dup = false
-            for q in seen {
-                if bytes.eq(q, key) { dup = true }
-            }
-            if dup { continue }
-            seen.push(key)
+            if !unseen(inout seen, r.an.files[s.span.file as usize], s.span.line, s.span.col) { continue }
             let mut variants = false
             if s.kind == m.SK_TYPE {
                 for x in r.an.symbols {
@@ -620,40 +689,209 @@ pub fn workspace_symbols(rs: List[feat.Res], query: List[u8], roots: List[List[u
             }
             o.push(125)
         }
+        for packed in ibuckets[bi as usize] {
+            if seen.len() >= 200 { break }
+            let e = ix.entries[(packed / 4294967296) as usize]
+            let s = e.syms[(packed % 4294967296) as usize]
+            if !unseen(inout seen, e.path, s.line, s.col) { continue }
+            rpc.sep(inout o)
+            o.push(123)
+            rpc.kv_str(inout o, "name", s.name)
+            rpc.kv_num(inout o, "kind", s.kind)
+            rpc.key(inout o, "location")
+            bytes.append(inout o, lit("{{\"uri\":"))
+            json.quote_into(inout o, t.path_to_uri(e.path))
+            bytes.append(inout o, lit(",\"range\":{{\"start\":"))
+            feat.pos_json(inout o, s.a)
+            bytes.append(inout o, lit(",\"end\":"))
+            feat.pos_json(inout o, s.b)
+            bytes.append(inout o, lit(r"}}"))
+            if s.container.len() > 0 { rpc.kv_str(inout o, "containerName", s.container) }
+            o.push(125)
+        }
     }
     o.push(93)
     o
 }
 
-// ---- code lenses
+/// Whether the symbol at `path`:`line`:`col` was not listed yet; it is now.
+fn unseen(inout seen: List[List[u8]], path: List[u8], line: u32, col: u32) -> bool {
+    let mut key = path.copy()
+    key.push(58)
+    bytes.append(inout key, bytes.from_u64(line as u64))
+    key.push(58)
+    bytes.append(inout key, bytes.from_u64(col as u64))
+    for q in seen {
+        if bytes.eq(q, key) { return false }
+    }
+    seen.push(key)
+    true
+}
 
-/// `textDocument/codeLens`: one lens on each `test` of the document, the command
-/// `eider.runTest` with the document's URI and the test's name as arguments. The client runs
-/// it (`eiderc test <file>` runs the file's tests; eiderc has no filter by name yet). There is
-/// no "debug" lens: that needs a debug adapter, which Eider does not have.
-pub fn code_lenses(r: feat.Res) -> List[u8] {
+// ---- code lenses and debugging
+//
+// A program built with `-g` has DWARF debug information that gdb and lldb read directly
+// (eider-lang docs/site/guide/debugging.md), so debugging needs no Eider debug adapter: a
+// client builds the binary and starts lldb-dap (or any adapter that takes a program) on it.
+// The lenses carry what it needs; `eider.debugConfig` gives the launch configuration.
+
+fn file_stem(path: List[u8]) -> List[u8] {
+    let base = match bytes.rfind_byte(path, 47) {
+        Some(k) => bytes.slice(path, k + 1, path.len())
+        None => path
+    }
+    if bytes.ends_with(base, lit(".ei")) && base.len() > 3 { return bytes.slice(base, 0, base.len() - 3) }
+    base
+}
+
+fn debug_dir(root: List[u8]) -> List[u8] {
+    let mut d = root.copy()
+    if d.len() == 0 || d[d.len() - 1] != 47 { d.push(47) }
+    bytes.append(inout d, lit("target/debug"))
+    d
+}
+
+/// The debug binary of `path` in the package at `root`: `<root>/target/debug/<stem>`, with
+/// `-test` after the stem for the test binary.
+fn debug_program(path: List[u8], root: List[u8], is_test: bool) -> List[u8] {
+    let mut p = debug_dir(root)
+    p.push(47)
+    bytes.append(inout p, file_stem(path))
+    if is_test { bytes.append(inout p, lit("-test")) }
+    p
+}
+
+fn str_array(inout o: List[u8], xs: List[List[u8]]) {
+    o.push(91)
+    for x in xs {
+        rpc.sep(inout o)
+        json.quote_into(inout o, x)
+    }
+    o.push(93)
+}
+
+/// The argument of the client command `eider.debug`: what to build and what to run to debug
+/// the program of `path` (a file with `main`), or with `test` its test named `name`:
+///
+///   kind     "program" or "test"
+///   uri      the document; file: its path; test: the test's name (kind "test")
+///   cwd      the package root (the nearest directory with eider.toml)
+///   dir      the directory of `program`, which the client creates first (eiderc does not)
+///   build    the command line that builds the debug binary: `eiderc build -g --no-opt
+///            <file> -o <program>`, with `--test` for the test binary (-O0: nothing is
+///            optimized away). `eiderc` is the toolchain's compiler (`eider eiderc` works too)
+///   program  the binary; args: its arguments (none)
+///   env      for a test, EIDER_TEST_FILTER=<name>: the test binary runs the tests whose
+///            name contains it (eiderc test --filter)
+pub fn debug_target(uri: List[u8], path: List[u8], root: List[u8], is_test: bool, name: List[u8]) -> List[u8] {
+    let program = debug_program(path, root, is_test)
+    let mut build: List[List[u8]] = List.new()
+    for w in ["eiderc", "build"] { build.push(lit(w)) }
+    if is_test { build.push(lit("--test")) }
+    for w in ["-g", "--no-opt"] { build.push(lit(w)) }
+    build.push(path)
+    build.push(lit("-o"))
+    build.push(program)
+    let mut o: List[u8] = List.new()
+    o.push(123)
+    rpc.kv_str(inout o, "kind", if is_test { lit("test") } else { lit("program") })
+    rpc.kv_str(inout o, "uri", uri)
+    rpc.kv_str(inout o, "file", path)
+    if is_test { rpc.kv_str(inout o, "test", name) }
+    rpc.kv_str(inout o, "cwd", root)
+    rpc.kv_str(inout o, "dir", debug_dir(root))
+    rpc.key(inout o, "build")
+    str_array(inout o, build)
+    rpc.kv_str(inout o, "program", program)
+    rpc.kv_raw(inout o, "args", lit("[]"))
+    rpc.key(inout o, "env")
+    o.push(123)
+    if is_test { rpc.kv_str(inout o, "EIDER_TEST_FILTER", name) }
+    o.push(125)
+    o.push(125)
+    o
+}
+
+/// `eider.debugConfig`: the DAP launch configuration for lldb-dap that runs the binary
+/// `debug_target` describes: `type` "lldb-dap", `request` "launch", `program`, `args`, `cwd`,
+/// `env` (as `NAME=value` strings, which every lldb-dap takes) and, when `printers` (the
+/// toolchain's debug/eider_lldb.py) is not empty, `preRunCommands` that import it, so String,
+/// List, Map and enums print as written.
+pub fn debug_config(path: List[u8], root: List[u8], is_test: bool, name: List[u8], printers: List[u8]) -> List[u8] {
+    let mut title = lit("Debug ")
+    if is_test {
+        bytes.append(inout title, lit("test \""))
+        bytes.append(inout title, name)
+        title.push(34)
+    } else {
+        bytes.append(inout title, file_stem(path))
+    }
+    let mut o: List[u8] = List.new()
+    o.push(123)
+    rpc.kv_str(inout o, "name", title)
+    rpc.kv_str(inout o, "type", lit("lldb-dap"))
+    rpc.kv_str(inout o, "request", lit("launch"))
+    rpc.kv_str(inout o, "program", debug_program(path, root, is_test))
+    rpc.kv_raw(inout o, "args", lit("[]"))
+    rpc.kv_str(inout o, "cwd", root)
+    let mut env: List[List[u8]] = List.new()
+    if is_test { env.push(bytes.concat(lit("EIDER_TEST_FILTER="), name)) }
+    rpc.key(inout o, "env")
+    str_array(inout o, env)
+    if printers.len() > 0 {
+        let mut pre: List[List[u8]] = List.new()
+        pre.push(bytes.concat(lit("command script import "), printers))
+        rpc.key(inout o, "preRunCommands")
+        str_array(inout o, pre)
+    }
+    o.push(125)
+    o
+}
+
+fn lens(inout o: List[u8], r: feat.Res, at: m.Span, title: str, command: str, args: List[u8]) {
+    rpc.sep(inout o)
+    o.push(123)
+    rpc.key(inout o, "range")
+    feat.range_json(inout o, r, at)
+    rpc.key(inout o, "command")
+    o.push(123)
+    rpc.kv_str(inout o, "title", lit(title))
+    rpc.kv_str(inout o, "command", lit(command))
+    rpc.key(inout o, "arguments")
+    o.push(91)
+    bytes.append(inout o, args)
+    o.push(93)
+    o.push(125)
+    o.push(125)
+}
+
+/// `textDocument/codeLens`: on each `test` of the document, `Run test` (the command
+/// `eider.runTest` with the document's URI and the test's name: the client runs `eiderc test
+/// <file> --filter <name>`) and `Debug test`; on `fn main`, `Debug`. The debug lenses are
+/// the command `eider.debug` with one argument, `debug_target`'s object. `path` is the
+/// document's file and `root` its package root. The client runs both commands.
+pub fn code_lenses(r: feat.Res, path: List[u8], root: List[u8]) -> List[u8] {
     let mut o = lit("[")
     for s in r.an.symbols {
-        if s.kind != m.SK_TEST || s.span.file != 0 { continue }
-        rpc.sep(inout o)
-        o.push(123)
-        rpc.key(inout o, "range")
-        feat.range_json(inout o, r, s.span)
-        rpc.key(inout o, "command")
-        o.push(123)
-        rpc.kv_str(inout o, "title", lit("Run test"))
-        rpc.kv_str(inout o, "command", lit("eider.runTest"))
-        rpc.key(inout o, "arguments")
-        o.push(91)
-        json.quote_into(inout o, r.uri)
-        o.push(44)
-        json.quote_into(inout o, s.name)
-        o.push(93)
-        o.push(125)
-        o.push(125)
+        if s.span.file != 0 { continue }
+        if s.kind == m.SK_TEST {
+            let mut args = json.quote(r.uri)
+            args.push(44)
+            json.quote_into(inout args, s.name)
+            lens(inout o, r, s.span, "Run test", "eider.runTest", args)
+            lens(inout o, r, s.span, "Debug test", "eider.debug", debug_target(r.uri, path, root, true, s.name))
+        } else if s.kind == m.SK_FN && is(s.name, "main") && top_level(r, s) {
+            lens(inout o, r, s.span, "Debug", "eider.debug", debug_target(r.uri, path, root, false, List.new()))
+        }
     }
     o.push(93)
     o
+}
+
+/// Whether `s` is an item of its module (ide.ei: no container; the stand-in: none either).
+fn top_level(r: feat.Res, s: m.Symbol) -> bool {
+    if s.container == m.NONE { return true }
+    (s.container as usize) < r.an.symbols.len() && r.an.symbols[s.container as usize].kind == m.SK_MODULE
 }
 
 // ---- the missing match arm
@@ -707,10 +945,74 @@ fn indent_at(text: List[u8], ls: usize) -> List[u8] {
     bytes.slice(text, ls, e)
 }
 
-/// For each E0101 (non-exhaustive match) in the lines first..last: the quick fix that adds
-/// the arm for the value the checker found unhandled (`Tri(_, _) => panic(...)`) before the
-/// match's closing brace, as the inner text of a JSON array (empty when there is none).
-/// Applying it again adds the next unhandled value: the checker reports one at a time.
+/// The other unhandled values an E0101's help lists after "also not handled: ", each in
+/// backquotes and separated by `, ` (a value has commas and parentheses of its own:
+/// `(Circle(_), Some(false))`), and whether the list ends with `...` (the compiler lists at
+/// most 12; eider-lang docs/compiler.md, "C8.105").
+type Also = { items: List[List[u8]], more: bool }
+
+fn also_unhandled(help: List[u8]) -> Also {
+    let mut items: List[List[u8]] = List.new()
+    let marker = lit("also not handled: ")
+    let mut i: usize = match bytes.find(help, marker, 0) {
+        Some(k) => k + marker.len()
+        None => { return Also(items, false) }
+    }
+    while i < help.len() {
+        if help[i] == 44 || help[i] == 32 {
+            i += 1
+            continue
+        }
+        if help[i] != 96 { break }
+        let e = match bytes.find_byte(help, 96, i + 1) {
+            Some(k) => k
+            None => { break }
+        }
+        if e > i + 1 { items.push(bytes.slice(help, i + 1, e)) }
+        i = e + 1
+    }
+    let more = bytes.starts_with(bytes.slice(help, i, help.len()), lit("..."))
+    Also(items, more)
+}
+
+/// One quick fix of diagnostic `d`: insert `arms` at the start of the line at offset `ls`.
+fn arm_action(inout o: List[u8], r: feat.Res, d: m.Diag, title: List[u8], arms: List[u8], ls: usize) {
+    let text = r.texts[0]
+    let starts = r.starts[0]
+    if o.len() > 0 { o.push(44) }
+    o.push(123)
+    rpc.kv_str(inout o, "title", title)
+    rpc.kv_str(inout o, "kind", lit("quickfix"))
+    rpc.key(inout o, "diagnostics")
+    o.push(91)
+    feat.diag_json(inout o, r, d)
+    o.push(93)
+    rpc.key(inout o, "edit")
+    bytes.append(inout o, lit("{{\"changes\":{{"))
+    json.quote_into(inout o, r.uri)
+    bytes.append(inout o, lit(":[{{\"range\":{{\"start\":"))
+    let p0 = t.pos_of_offset(text, starts, ls)
+    feat.pos_json(inout o, p0)
+    bytes.append(inout o, lit(",\"end\":"))
+    feat.pos_json(inout o, p0)
+    bytes.append(inout o, lit("}},\"newText\":"))
+    json.quote_into(inout o, arms)
+    bytes.append(inout o, lit(r"}]}}"))
+    o.push(125)
+}
+
+fn arm_line(inout o: List[u8], indent: List[u8], value: List[u8]) {
+    bytes.append(inout o, indent)
+    bytes.append(inout o, value)
+    bytes.append(inout o, lit(" => panic(\"not handled\".to_string())\n"))
+}
+
+/// For each E0101 (non-exhaustive match) in the lines first..last, the quick fixes that add
+/// arms before the match's closing brace, as the inner text of a JSON array (empty when
+/// there is none): one for the value the message names (`Tri(_, _) => panic(...)`), and,
+/// when the help lists more unhandled values, one that adds an arm for each: the message's
+/// first, then the help's in order ("Add all N missing arms"; "Add the N listed missing
+/// arms" when the help's list ends with `...`, since there are more than it names).
 pub fn match_arm_actions(r: feat.Res, first: u32, last: u32) -> List[u8] {
     let mut o: List[u8] = List.new()
     if r.texts.len() == 0 { return o }
@@ -741,32 +1043,20 @@ pub fn match_arm_actions(r: feat.Res, first: u32, last: u32) -> List[u8] {
             let tp = bytes.trim(prev)
             if tp.len() > 0 && tp[tp.len() - 1] != 123 { arm_indent = indent_at(text, pl) }
         }
-        let mut arm = arm_indent.copy()
-        bytes.append(inout arm, w)
-        bytes.append(inout arm, lit(" => panic(\"not handled\".to_string())\n"))
+        let mut arm: List[u8] = List.new()
+        arm_line(inout arm, arm_indent, w)
         let mut title = lit("Add the missing arm `")
         bytes.append(inout title, w)
         title.push(96)
-        if o.len() > 0 { o.push(44) }
-        o.push(123)
-        rpc.kv_str(inout o, "title", title)
-        rpc.kv_str(inout o, "kind", lit("quickfix"))
-        rpc.key(inout o, "diagnostics")
-        o.push(91)
-        feat.diag_json(inout o, r, d)
-        o.push(93)
-        rpc.key(inout o, "edit")
-        bytes.append(inout o, lit("{{\"changes\":{{"))
-        json.quote_into(inout o, r.uri)
-        bytes.append(inout o, lit(":[{{\"range\":{{\"start\":"))
-        let p0 = t.pos_of_offset(text, starts, ls)
-        feat.pos_json(inout o, p0)
-        bytes.append(inout o, lit(",\"end\":"))
-        feat.pos_json(inout o, p0)
-        bytes.append(inout o, lit("}},\"newText\":"))
-        json.quote_into(inout o, arm)
-        bytes.append(inout o, lit(r"}]}}"))
-        o.push(125)
+        arm_action(inout o, r, d, title, arm, ls)
+        let also = also_unhandled(d.help)
+        if also.items.len() == 0 { continue }
+        let mut arms = arm.copy()
+        for x in also.items { arm_line(inout arms, arm_indent, x) }
+        let mut all = if also.more { lit("Add the ") } else { lit("Add all ") }
+        bytes.append(inout all, bytes.from_u64((also.items.len() + 1) as u64))
+        bytes.append(inout all, if also.more { lit(" listed missing arms") } else { lit(" missing arms") })
+        arm_action(inout o, r, d, all, arms, ls)
     }
     o
 }

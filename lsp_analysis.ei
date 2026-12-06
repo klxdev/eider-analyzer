@@ -55,6 +55,10 @@ pub fn analyze(entry: List[u8], overlay_paths: List[List[u8]], overlay_texts: Li
         let sp = span_of(inout a, inout last, t.span)
         a.types.push(m.TypeAt(sp, t.text))
     }
+    for c in x.caps {
+        let sp = span_of(inout a, inout last, c.span)
+        a.caps.push(m.CapAt(sp, c.text))
+    }
     let mut lexing = false
     for d in x.diags {
         if bytes.eq(sys.lit(d.code), sys.lit("E0001")) { lexing = true }
@@ -219,6 +223,9 @@ pub fn prelude_path() -> List[u8] uses io, fs {
     if fs.exists(p) { return List.new() }
     p
 }
+
+/// `rel` in the toolchain's directory (`debug/eider_lldb.py`).
+pub fn toolchain_file(rel: List[u8]) -> List[u8] uses io, fs { norm(join(resolve.toolchain_root(), rel)) }
 
 /// `path` made absolute against the current directory.
 pub fn absolute(path: List[u8]) -> List[u8] uses fs {
@@ -534,6 +541,57 @@ pub fn imports_in(src: List[u8]) -> List[m.Import] {
 }
 
 // ---- the lexical stand-in (lsp_standin.ei) for symbols, references and types
+
+/// The stand-in's symbols of `src` alone (file 0; no import is read), for the workspace
+/// index (lsp_index.ei). The lexer recovers from errors, so a file mid-edit still has the
+/// symbols of what lexes.
+pub fn lexical_symbols(src: List[u8]) -> List[m.Symbol] {
+    let mut names = intern.new()
+    let lx = lex.lex_all(src, inout names)
+    let f = file_of(0, src, lx.lexed)
+    if f.toks.len() == 0 { return List.new() }
+    let mut out = standin.new_out()
+    let none: List[standin.ModFile] = List.new()
+    let ignored = standin.scan(f, names.names, false, inout out, none)
+    out.symbols
+}
+
+/// An identifier token of a text: its bytes [a, b) and whether a `.` is right before or
+/// right after it.
+pub type Use = { a: usize, b: usize, dot_before: bool, dot_after: bool }
+
+/// Every identifier token of `src` spelled `name` (the compiler's lexer: not in comments or
+/// string text, but in the `{...}` of an interpolation), in order.
+pub fn ident_uses(src: List[u8], name: List[u8]) -> List[Use] {
+    let mut out: List[Use] = List.new()
+    if name.len() == 0 || bytes.find(src, name, 0).is_none() { return out }
+    let mut names = intern.new()
+    let lx = lex.lex_all(src, inout names)
+    for tk in lx.lexed.toks {
+        let a = tk.start as usize
+        let b = tk.end as usize
+        if b - a != name.len() || b > src.len() { continue }
+        match tk.kind {
+            lex.Ident => {}
+            _ => { continue }
+        }
+        if !bytes.eq(bytes.slice(src, a, b), name) { continue }
+        out.push(Use(a, b, a > 0 && src[a - 1] == 46, b < src.len() && src[b] == 46))
+    }
+    out
+}
+
+/// The file an import of `from` names (an absolute path; for a quoted import the file its
+/// string names), or empty: a namespace, or a package that can't be found.
+pub fn import_file(from: List[u8], imp: m.Import) -> List[u8] uses io, fs {
+    if imp.form == m.IM_NAMESPACE { return List.new() }
+    let pk = package_of(from)
+    if imp.form != m.IM_QUOTED || package_import(imp.path) { return dotted_file(pk, from, imp.path) }
+    let mut p = imp.path.copy()
+    if !(p.len() > 0 && p[0] == 47) { p = join(dir_of(from), p) }
+    if !has_ext(p) { bytes.append(inout p, sys.lit(".ei")) }
+    norm(p)
+}
 
 /// Lex `src` as file `id`; None if the lexer fails.
 fn lex_file(id: u32, src: List[u8], inout names: intern.Interner) -> Option[standin.File] {

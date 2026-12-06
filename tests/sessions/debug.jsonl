@@ -1,0 +1,17 @@
+# the debug lenses and eider.debugConfig (fixtures/modules/app.ei: `fn main` and a test)
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":"file://${ROOT}/fixtures/modules","capabilities":{}}}
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+!open fixtures/modules/app.ei 1
+# `Debug` on main; `Run test` and `Debug test` on the test
+{"jsonrpc":"2.0","id":2,"method":"textDocument/codeLens","params":{"textDocument":{"uri":"file://${ROOT}/fixtures/modules/app.ei"}}}
+# the launch configuration of the test: the lens's argument is passed back (only uri and test are read)
+{"jsonrpc":"2.0","id":3,"method":"workspace/executeCommand","params":{"command":"eider.debugConfig","arguments":[{"kind":"test","uri":"file://${ROOT}/fixtures/modules/app.ei","test":"total doubles"}]}}
+# of the program
+{"jsonrpc":"2.0","id":4,"method":"workspace/executeCommand","params":{"command":"eider.debugConfig","arguments":[{"kind":"program","uri":"file://${ROOT}/fixtures/modules/app.ei"}]}}
+# a file that is not open, in a directory below the package root: the same root
+{"jsonrpc":"2.0","id":5,"method":"workspace/executeCommand","params":{"command":"eider.debugConfig","arguments":[{"uri":"file://${ROOT}/fixtures/modules/lib/prices.ei"}]}}
+# errors: no argument, an unknown command
+{"jsonrpc":"2.0","id":6,"method":"workspace/executeCommand","params":{"command":"eider.debugConfig","arguments":[]}}
+{"jsonrpc":"2.0","id":7,"method":"workspace/executeCommand","params":{"command":"eider.other","arguments":[]}}
+{"jsonrpc":"2.0","id":99,"method":"shutdown"}
+{"jsonrpc":"2.0","method":"exit"}

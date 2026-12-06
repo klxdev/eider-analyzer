@@ -1,0 +1,10 @@
+# inlay hints for the capabilities a call needs from its caller (fixtures/caps.ei)
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":"file://${ROOT}/fixtures","capabilities":{}}}
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+!open fixtures/caps.ei 1
+# the whole file: `uses fs` after the `)` of `fs.read(...)` and of each `size(...)`, the one that ends two lines below its name too; none after `pure`, `twice` or `print`
+{"jsonrpc":"2.0","id":2,"method":"textDocument/inlayHint","params":{"textDocument":{"uri":"file://${ROOT}/fixtures/caps.ei"},"range":{"start":{"line":0,"character":0},"end":{"line":23,"character":0}}}}
+# only the calls whose name is in the requested lines
+{"jsonrpc":"2.0","id":3,"method":"textDocument/inlayHint","params":{"textDocument":{"uri":"file://${ROOT}/fixtures/caps.ei"},"range":{"start":{"line":16,"character":0},"end":{"line":16,"character":30}}}}
+{"jsonrpc":"2.0","id":99,"method":"shutdown"}
+{"jsonrpc":"2.0","method":"exit"}

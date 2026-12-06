@@ -1,0 +1,374 @@
+// lsp_modules: the edits of a file rename (`workspace/willRenameFiles`, eider-lang #208).
+//
+// A module is named by its file: `lib/shapes.ei` of package `app` is `app.lib.shapes`, and
+// in a file that is in no package `import lib.shapes` names `lib/shapes.ei` beside it
+// (eider-lang docs/site/reference/modules.md). So renaming or moving a `.ei` file changes the
+// name its importers must write. `rename_edits` finds the importers among the workspace's
+// files (lsp_index.files) and returns the WorkspaceEdit that rewrites them:
+//
+// - the module path of each dotted import of the file, alone (`import app.util`,
+//   `import app.util as u`) or as a member of a group (`import app.{lib.shapes as sh}`);
+// - when the last segment changes and the import has no `as`, the qualifier of each use
+//   (`util.double(2)` becomes `tools.double(2)`). If the file also uses the old or the new
+//   name for something else (a local named `util`), the uses stay and the import gets
+//   `as util` instead: the same program, with no guess about which uses are the module's;
+// - a use through a package namespace (`std.strings.repeat` with `import std`);
+// - `entry = "..."` and `main = "..."` in eider.toml when they name the file.
+//
+// Whether an import names the file is decided the way the compiler resolves it
+// (lsp_analysis.import_file), with the texts of open documents in place of the disk's. The
+// edit is all or nothing: when one importer cannot be rewritten with certainty the answer
+// is no edit, and the log says why. That is the case for a quoted import (`import
+// "util.ei"`) of the file, a new name that is not an identifier, the entry module a package
+// has by default (`<package>.ei`, with no `entry` line to change), a move out of the package
+// (or, for an importer in no package, out of its directory), a move of a file whose own
+// imports are relative to its directory, and a path that is not written plainly (spaces or
+// comments inside it).
+
+import core.sys
+import std.bytes
+import std.fs
+import json
+import eider_analyzer.lsp_model as m
+import eider_analyzer.lsp_text as t
+import eider_analyzer.lsp_features as feat
+import eider_analyzer.lsp_edit as edit
+import eider_analyzer.lsp_analysis as analysis
+
+fn lit(s: str) -> List[u8] { sys.lit(s) }
+
+/// In file `path`, the bytes [a, b) become `text`.
+type Change = { path: List[u8], a: usize, b: usize, text: List[u8] }
+
+/// What `rename_edits` answers: the WorkspaceEdit as JSON text (`null` when nothing needs
+/// to change), or with `ok` false why there is no edit.
+pub type Edits = { ok: bool, why: List[u8], json: List[u8] }
+
+/// The texts read so far: open documents first, then files as they are read.
+type Texts = { paths: List[List[u8]], texts: List[List[u8]] }
+
+fn text_of(inout tx: Texts, path: List[u8]) -> Option[List[u8]] uses fs {
+    for i in 0..tx.paths.len() {
+        if bytes.eq(tx.paths[i], path) { return Some(tx.texts[i]) }
+    }
+    match fs.read(path) {
+        Ok(x) => {
+            tx.paths.push(path)
+            tx.texts.push(x)
+            Some(x)
+        }
+        Err(_) => None
+    }
+}
+
+fn refuse(path: List[u8], why: str) -> Edits {
+    let mut w = path.copy()
+    bytes.append(inout w, lit(": "))
+    bytes.append(inout w, lit(why))
+    Edits(false, w, lit("null"))
+}
+
+fn is_ei(path: List[u8]) -> bool { bytes.ends_with(path, lit(".ei")) && path.len() > 3 }
+
+fn stem_of(path: List[u8]) -> List[u8] {
+    let base = match bytes.rfind_byte(path, 47) {
+        Some(k) => bytes.slice(path, k + 1, path.len())
+        None => path
+    }
+    if is_ei(base) { bytes.slice(base, 0, base.len() - 3) } else { base }
+}
+
+/// `path` relative to directory `base`, or empty when it is not below it.
+fn rel_to(path: List[u8], base: List[u8]) -> List[u8] {
+    let mut pre = base.copy()
+    if pre.len() == 0 || pre[pre.len() - 1] != 47 { pre.push(47) }
+    if !bytes.starts_with(path, pre) || path.len() <= pre.len() { return List.new() }
+    bytes.slice(path, pre.len(), path.len())
+}
+
+fn is_toolchain(head: List[u8]) -> bool { bytes.eq(head, lit("std")) || bytes.eq(head, lit("core")) }
+
+/// The module path an importer writes for file `file`: `head` (the package, as the importer
+/// names it; empty for an importer in no package) and the file's path below `base` (the
+/// package's directory, or the importer's), as segments. Empty when the file is not below
+/// `base`, is in a package of its own below it, or a segment is not an identifier.
+fn module_segments(head: List[u8], base: List[u8], file: List[u8]) -> List[List[u8]] uses fs {
+    let none: List[List[u8]] = List.new()
+    let rel = rel_to(file, base)
+    if rel.len() == 0 || !is_ei(rel) { return none }
+    if head.len() > 0 && !is_toolchain(head) {
+        let pk = analysis.package_of(file)
+        if !bytes.eq(pk.dir, base) { return none }
+    }
+    let mut out: List[List[u8]] = List.new()
+    if head.len() > 0 { out.push(head) }
+    for seg in bytes.split(bytes.slice(rel, 0, rel.len() - 3), 47) {
+        if !edit.valid_name(seg) { return none }
+        out.push(seg)
+    }
+    out
+}
+
+fn span_eq(a: m.Span, b: m.Span) -> bool { a.line == b.line && a.col == b.col && a.end_line == b.end_line && a.end_col == b.end_col }
+
+/// The range of an import's module path in `text`: for `import a.b.c` the whole path, for a
+/// member of a group (`import a.{b.c as x}`) the member's part; `prefix` is then the group's
+/// (`a`), else empty. `old` is the path's dotted text. Not `found` when the text is not
+/// written that way (blanks inside the path).
+type PathAt = { found: bool, a: usize, b: usize, prefix: List[u8] }
+
+fn path_range(text: List[u8], starts: List[u32], imp: m.Import, old: List[u8]) -> PathAt {
+    let no = PathAt(false, 0, 0, List.new())
+    let sa = t.offset_of(text, starts, imp.stmt.line, imp.stmt.col)
+    let kw = lit("import")
+    if !bytes.starts_with(bytes.slice(text, sa, text.len()), kw) { return no }
+    let mut k = sa + kw.len()
+    while k < text.len() && (text[k] == 32 || text[k] == 9) { k += 1 }
+    let mut e: usize = k.copy()
+    while e < text.len() && (bytes.is_ident(text[e]) || (text[e] == 46 && e + 1 < text.len() && bytes.is_ident(text[e + 1]))) { e += 1 }
+    let le = t.offset_of(text, starts, imp.last.end_line, imp.last.end_col)
+    let head = bytes.slice(text, k, e)
+    if e == le && bytes.eq(head, old) { return PathAt(true, k, e, List.new()) }
+    // a group: `<prefix>.{ ... <member> ... }`
+    if !(e + 1 < text.len() && text[e] == 46 && text[e + 1] == 123) { return no }
+    let mut pre = head.copy()
+    pre.push(46)
+    if !bytes.starts_with(old, pre) || old.len() <= pre.len() { return no }
+    let member = bytes.slice(old, pre.len(), old.len())
+    if le < member.len() || le - member.len() <= e + 1 { return no }
+    let ma = le - member.len()
+    if !bytes.eq(bytes.slice(text, ma, le), member) { return no }
+    let before = text[ma - 1]
+    if !(before == 123 || before == 44 || before == 32 || before == 9 || before == 10) { return no }
+    PathAt(true, ma, le, head)
+}
+
+/// The value of `<key> = "<value>"` in eider.toml's text: the bytes between the quotes.
+type Value = { found: bool, a: usize, b: usize }
+
+fn toml_value(text: List[u8], key: str, value: List[u8]) -> Value {
+    let k = lit(key)
+    let mut at: usize = 0
+    for line in bytes.split(text, 10) {
+        let here = at.copy()
+        at += line.len() + 1
+        let l = bytes.trim(line)
+        if !bytes.starts_with(l, k) { continue }
+        let rest = bytes.trim(bytes.slice(l, k.len(), l.len()))
+        if rest.len() < 3 || rest[0] != 61 { continue }
+        let q = match bytes.find_byte(line, 34, 0) {
+            Some(x) => x
+            None => { continue }
+        }
+        let e = match bytes.find_byte(line, 34, q + 1) {
+            Some(x) => x
+            None => { continue }
+        }
+        if bytes.eq(bytes.slice(line, q + 1, e), value) { return Value(true, here + q + 1, here + e) }
+    }
+    Value(false, 0, 0)
+}
+
+fn inside(ranges: List[u64], a: usize) -> bool {
+    for r in ranges {
+        if a >= ((r / 4294967296) as usize) && a < ((r % 4294967296) as usize) { return true }
+    }
+    false
+}
+
+/// The edits for renaming file `old` to `new` (absolute `.ei` paths), added to `out`.
+/// `files` are the workspace's `.ei` files. Returns why not, or empty.
+fn one(old: List[u8], new: List[u8], files: List[List[u8]], inout tx: Texts, inout out: List[Change]) -> Edits uses io, fs {
+    let fine = Edits(true, List.new(), lit("null"))
+    let old_stem = stem_of(old)
+    let new_stem = stem_of(new)
+    if !edit.valid_name(new_stem) { return refuse(new, "the new file name is not a module name (an identifier that is not a keyword)") }
+    let moved = !bytes.eq(t.dir_of(old), t.dir_of(new))
+    let pk = analysis.package_of(old)
+    let in_pkg = pk.name.len() > 0
+    if in_pkg && !bytes.eq(analysis.package_of(new).dir, pk.dir) { return refuse(new, "the file moves out of its package") }
+    // the file's own imports: in a package they do not depend on where the file is, unless quoted
+    if moved {
+        match text_of(inout tx, old) {
+            Some(text) => {
+                for imp in analysis.imports_in(text) {
+                    let relative = bytes.find_byte(imp.path, 46, 0).is_some() || (imp.path.len() > 0 && imp.path[0] == 47)
+                    if imp.form == m.IM_QUOTED && relative { return refuse(old, "the file has a quoted import, which is relative to its directory") }
+                    let segs = bytes.split(imp.path, 47)
+                    if !in_pkg && imp.form == m.IM_DOTTED && segs.len() > 0 && !is_toolchain(segs[0]) { return refuse(old, "the file is in no package, so its imports are relative to its directory") }
+                }
+            }
+            None => {}
+        }
+    }
+    // eider.toml names the package's entry module (`entry`, what `import <package>` loads;
+    // by default <package>.ei) and its program (`main`)
+    if in_pkg {
+        let rel = rel_to(old, pk.dir)
+        let mut toml = pk.dir.copy()
+        toml.push(47)
+        bytes.append(inout toml, lit("eider.toml"))
+        let text = match text_of(inout tx, toml) {
+            Some(x) => x
+            None => { return refuse(toml, "cannot be read") }
+        }
+        let en = toml_value(text, "entry", rel)
+        if bytes.eq(rel, pk.entry) && !en.found { return refuse(toml, "the file is the package's entry module by default (<package>.ei): eider.toml has no `entry` line to change") }
+        if en.found { out.push(Change(toml, en.a, en.b, rel_to(new, pk.dir))) }
+        let mn = toml_value(text, "main", rel)
+        if mn.found { out.push(Change(toml, mn.a, mn.b, rel_to(new, pk.dir))) }
+    }
+    for x in files {
+        if bytes.eq(x, old) { continue }
+        let text = match text_of(inout tx, x) {
+            Some(y) => y
+            None => { continue }
+        }
+        if bytes.find(text, old_stem, 0).is_none() { continue }
+        let imps = analysis.imports_in(text)
+        if imps.len() == 0 { continue }
+        let starts = t.line_starts(text)
+        let xpk = analysis.package_of(x)
+        // the statements' ranges, and the names the imports bind
+        let mut stmts: List[u64] = List.new()
+        for imp in imps {
+            let a = t.offset_of(text, starts, imp.stmt.line, imp.stmt.col)
+            let b = t.offset_of(text, starts, imp.stmt.end_line, imp.stmt.end_col)
+            stmts.push((a as u64) * 4294967296 + (b as u64))
+        }
+        let mut rebind = false
+        for imp in imps {
+            if imp.form == m.IM_NAMESPACE || imp.form == m.IM_IMPLIED { continue }
+            if !bytes.eq(analysis.import_file(x, imp), old) { continue }
+            if imp.form == m.IM_QUOTED { return refuse(x, "imports the file with a quoted import") }
+            let segs = bytes.split(imp.path, 47)
+            if segs.len() == 0 { continue }
+            let head = segs[0]
+            let bare = xpk.name.len() == 0 && !is_toolchain(head)
+            // `import app`: the package's entry module, named by the package
+            if !bare && segs.len() == 1 { continue }
+            let base = if bare { t.dir_of(x) } else { analysis.package_dir(xpk, head) }
+            let none: List[u8] = List.new()
+            let now = module_segments(if bare { none } else { head }, base, new)
+            if now.len() == 0 { return refuse(x, "cannot name the file where it moves to (outside the package or the importer's directory, or a directory that is not an identifier)") }
+            let old_path = bytes.join(segs, lit("."))
+            let at = path_range(text, starts, imp, old_path)
+            if !at.found { return refuse(x, "the import of the file is not written as a plain path") }
+            let mut new_path = bytes.join(now, lit("."))
+            if at.prefix.len() > 0 {
+                let mut pre = at.prefix.copy()
+                pre.push(46)
+                if !bytes.starts_with(new_path, pre) { return refuse(x, "imports the file in a group, and the file moves out of the group's path") }
+                new_path = bytes.slice(new_path, pre.len(), new_path.len())
+            }
+            let aliased = !span_eq(imp.name, imp.last)
+            if !aliased && !bytes.eq(old_stem, new_stem) {
+                // the name the import binds changes: are the uses of both names only the module's?
+                let mut clear = true
+                for u in analysis.ident_uses(text, old_stem) {
+                    if inside(stmts, u.a) { continue }
+                    if !u.dot_before && !u.dot_after { clear = false }
+                }
+                for u in analysis.ident_uses(text, new_stem) {
+                    if !u.dot_before { clear = false }
+                }
+                for other in imps {
+                    if bytes.eq(other.alias, new_stem) { clear = false }
+                }
+                if clear {
+                    rebind = true
+                } else {
+                    bytes.append(inout new_path, lit(" as "))
+                    bytes.append(inout new_path, old_stem)
+                }
+            }
+            out.push(Change(x, at.a, at.b, new_path))
+        }
+        // the uses: `util.f` after a rebinding import, `std.util.f` through a namespace
+        for u in analysis.ident_uses(text, old_stem) {
+            if inside(stmts, u.a) || !u.dot_after { continue }
+            if !u.dot_before {
+                if rebind { out.push(Change(x, u.a, u.b, new_stem)) }
+                continue
+            }
+            let mut s0 = u.a - 1
+            while s0 > 0 && bytes.is_ident(text[s0 - 1]) { s0 -= 1 }
+            if s0 > 0 && text[s0 - 1] == 46 { continue }
+            let ns = bytes.slice(text, s0, u.a - 1)
+            for imp in imps {
+                if imp.form != m.IM_NAMESPACE || !bytes.eq(imp.alias, ns) { continue }
+                let mut path = imp.path.copy()
+                path.push(47)
+                bytes.append(inout path, old_stem)
+                if !bytes.eq(analysis.dotted_file(xpk, x, path), old) { continue }
+                if moved { return refuse(x, "uses the file through a package namespace, and the file moves to another directory") }
+                out.push(Change(x, u.a, u.b, new_stem))
+            }
+        }
+    }
+    fine
+}
+
+/// The WorkspaceEdit for renaming each `olds[i]` to `news[i]` (absolute paths; pairs that
+/// are not both `.ei` files are skipped). `files`: the workspace's `.ei` files; `open_paths`
+/// and `open_texts`: the open documents, whose text replaces the disk's.
+pub fn rename_edits(olds: List[List[u8]], news: List[List[u8]], files: List[List[u8]], open_paths: List[List[u8]], open_texts: List[List[u8]]) -> Edits uses io, fs {
+    let mut tx = Texts(open_paths.copy(), open_texts.copy())
+    let mut changes: List[Change] = List.new()
+    for i in 0..olds.len() {
+        if i >= news.len() { break }
+        let old = analysis.norm(olds[i])
+        let new = analysis.norm(news[i])
+        if !is_ei(old) || !is_ei(new) || bytes.eq(old, new) { continue }
+        let r = one(old, new, files, inout tx, inout changes)
+        if !r.ok { return r }
+    }
+    if changes.len() == 0 { return Edits(true, List.new(), lit("null")) }
+    // per file, in order; the same edit twice (a module imported twice) is one
+    let mut paths: List[List[u8]] = List.new()
+    for c in changes {
+        let mut have = false
+        for p in paths {
+            if bytes.eq(p, c.path) { have = true }
+        }
+        if !have { paths.push(c.path) }
+    }
+    let mut o = lit("{{\"changes\":{{")
+    for p in fs.sort(paths) {
+        let text = match text_of(inout tx, p) {
+            Some(x) => x
+            None => { return refuse(p, "cannot be read") }
+        }
+        let starts = t.line_starts(text)
+        let mut keys: List[u64] = List.new()
+        for k in 0..changes.len() {
+            if bytes.eq(changes[k].path, p) { keys.push((changes[k].a as u64) * 4294967296 + (k as u64)) }
+        }
+        if o[o.len() - 1] != 123 { o.push(44) }
+        json.quote_into(inout o, t.path_to_uri(p))
+        bytes.append(inout o, lit(":["))
+        let mut end: usize = 0
+        let mut n: usize = 0
+        let mut prev = Change(List.new(), 0, 0, List.new())
+        for key in feat.sort_u64(keys) {
+            let c = changes[(key % 4294967296) as usize]
+            // the same edit again (a module imported twice) is one; any other overlap is no edit
+            if n > 0 && c.a == prev.a && c.b == prev.b && bytes.eq(c.text, prev.text) { continue }
+            if n > 0 && c.a < end { return refuse(p, "two edits overlap") }
+            prev = c
+            if n > 0 { o.push(44) }
+            n += 1
+            end = c.b
+            bytes.append(inout o, lit("{{\"range\":{{\"start\":"))
+            feat.pos_json(inout o, t.pos_of_offset(text, starts, c.a))
+            bytes.append(inout o, lit(",\"end\":"))
+            feat.pos_json(inout o, t.pos_of_offset(text, starts, c.b))
+            bytes.append(inout o, lit("}},\"newText\":"))
+            json.quote_into(inout o, c.text)
+            o.push(125)
+        }
+        o.push(93)
+    }
+    bytes.append(inout o, lit("}}}}"))
+    Edits(true, List.new(), o)
+}

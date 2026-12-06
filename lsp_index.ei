@@ -1,0 +1,155 @@
+// lsp_index: the workspace index (eider-lang #208): the symbols of every `.ei` file under
+// the workspace roots, for `workspace/symbol`, and the list of those files, for the edits
+// of a file rename (lsp_modules.ei).
+//
+// A file's symbols come from the lexical scan of its text (lsp_standin.ei, through
+// lsp_analysis.lexical_symbols): its types, variants, functions, methods, constants and
+// traits, with no analysis and no imports read, so indexing costs a lex and one pass per
+// file. The index is built on the first request that needs it (`refresh`). A later refresh
+// lists the directories again and scans only the files whose size or modification time
+// changed; lsp_server.ei decides when (a file event from the client or a save; without
+// file events, a request some time after the last walk).
+//
+// Not indexed: directories named `target` or `node_modules`, entries whose name starts with
+// `.` (`.git`, `.vendor`), files over 2 MiB, anything deeper than 16 directories (a link
+// that loops ends there), and files past the first 20000.
+
+import core.sys
+import std.bytes
+import std.fs
+import std.fd
+import eider_analyzer.lsp_model as m
+import eider_analyzer.lsp_text as t
+import eider_analyzer.lsp_features as feat
+import eider_analyzer.lsp_analysis as analysis
+
+/// A symbol of an indexed file: `kind` is the LSP SymbolKind, (`line`, `col`) the name's
+/// Eider position (to tell it from the same symbol in an analysis), `a`..`b` its LSP range,
+/// `container` the name of the type or trait it belongs to (or empty).
+pub type Sym = { name: List[u8], kind: u64, line: u32, col: u32, a: t.Pos, b: t.Pos, container: List[u8] }
+
+/// An indexed file as it was when scanned.
+pub type Entry = { path: List[u8], size: i64, mtime: i64, syms: List[Sym] }
+
+/// `entries` are sorted by path. `stale`: something changed on disk since the last walk.
+/// `walked`: when the last walk ended (lsp_server's clock, ms) and `cost` how long it took.
+/// `scans`: files scanned so far.
+pub type Index = { built: bool, stale: bool, walked: u64, cost: u64, roots: List[List[u8]], entries: List[Entry], scans: u64 }
+
+pub fn new() -> Index { Index(false, false, 0, 0, List.new(), List.new(), 0) }
+
+const MAX_FILES: usize = 20000
+const MAX_DEPTH: u32 = 16
+const MAX_SIZE: i64 = 2097152
+
+/// The kinds `workspace/symbol` lists.
+pub fn indexed(kind: u32) -> bool {
+    kind == m.SK_TYPE || kind == m.SK_VARIANT || kind == m.SK_FN || kind == m.SK_METHOD || kind == m.SK_CONST || kind == m.SK_TRAIT
+}
+
+fn skipped(name: List[u8]) -> bool {
+    name.len() == 0 || name[0] == 46 || bytes.eq(name, sys.lit("target")) || bytes.eq(name, sys.lit("node_modules"))
+}
+
+fn walk(dir: List[u8], depth: u32, inout out: List[List[u8]]) uses fs {
+    let names = match fs.list(dir) {
+        Ok(x) => x
+        Err(_) => { return }
+    }
+    for n in names {
+        if out.len() >= MAX_FILES { return }
+        if skipped(n) { continue }
+        let mut full = dir.copy()
+        if full.len() == 0 || full[full.len() - 1] != 47 { full.push(47) }
+        bytes.append(inout full, n)
+        if bytes.ends_with(n, sys.lit(".ei")) && n.len() > 3 {
+            out.push(full)
+        } else if depth < MAX_DEPTH && fs.is_dir(full) {
+            walk(full, depth + 1, inout out)
+        }
+    }
+}
+
+/// Every `.ei` file under `roots`, sorted, each once.
+pub fn files(roots: List[List[u8]]) -> List[List[u8]] uses fs {
+    let mut found: List[List[u8]] = List.new()
+    for r in roots {
+        if r.len() > 0 { walk(r, 0, inout found) }
+    }
+    // a walk is in order but for names that sort around `/`: this sort is close to linear
+    let sorted = fs.sort(found)
+    let mut out: List[List[u8]] = List.new()
+    for p in sorted {
+        if out.len() == 0 || !bytes.eq(out[out.len() - 1], p) { out.push(p) }
+    }
+    out
+}
+
+/// The symbols the index keeps of a file's text.
+pub fn symbols_of(text: List[u8]) -> List[Sym] {
+    let mut out: List[Sym] = List.new()
+    let syms = analysis.lexical_symbols(text)
+    if syms.len() == 0 { return out }
+    let starts = t.line_starts(text)
+    let mut variants: List[bool] = List.new()
+    for _s in syms { variants.push(false) }
+    for s in syms {
+        if s.kind == m.SK_VARIANT && s.container != m.NONE && (s.container as usize) < syms.len() { variants[s.container as usize] = true }
+    }
+    for i in 0..syms.len() {
+        let s = syms[i]
+        if !indexed(s.kind) || s.name.len() == 0 { continue }
+        let mut container: List[u8] = List.new()
+        if s.container != m.NONE && (s.container as usize) < syms.len() {
+            let c = syms[s.container as usize]
+            if c.kind != m.SK_MODULE { container = c.name.copy() }
+        }
+        let a = t.to_lsp(text, starts, s.span.line, s.span.col)
+        let b = t.to_lsp(text, starts, s.span.end_line, s.span.end_col)
+        out.push(Sym(s.name, feat.symbol_kind(s.kind, variants[i]), s.span.line, s.span.col, a, b, container))
+    }
+    out
+}
+
+/// Bring the index up to date with the disk: the files under `roots`, each scanned unless
+/// its size and modification time are the ones it was scanned with. The caller sets
+/// `walked` and `cost` (it has the clock).
+pub fn refresh(inout ix: Index, roots: List[List[u8]]) uses fs {
+    let paths = files(roots)
+    let mut entries: List[Entry] = List.new()
+    let mut i: usize = 0
+    for p in paths {
+        while i < ix.entries.len() && bytes.compare(ix.entries[i].path, p) < 0 { i += 1 }
+        let st = match fs.stat(p) {
+            Ok(x) => x
+            Err(_) => { continue }
+        }
+        if st.kind != fd.FILE { continue }
+        if i < ix.entries.len() && bytes.eq(ix.entries[i].path, p) && ix.entries[i].size == st.size && ix.entries[i].mtime == st.mtime_ns {
+            entries.push(ix.entries[i])
+            continue
+        }
+        let mut syms: List[Sym] = List.new()
+        if st.size <= MAX_SIZE {
+            match fs.read(p) {
+                Ok(text) => { syms = symbols_of(text) }
+                Err(_) => {}
+            }
+        }
+        ix.scans += 1
+        entries.push(Entry(p, st.size, st.mtime_ns, syms))
+    }
+    ix.entries = entries
+    ix.roots = roots
+    ix.built = true
+    ix.stale = false
+}
+
+/// Whether `a` and `b` are the same roots in the same order.
+pub fn same_roots(a: List[List[u8]], b: List[List[u8]]) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        if !bytes.eq(a[i], b[i]) { return false }
+    }
+    true
+}

@@ -1,0 +1,23 @@
+// caps: the fixture of the capability inlay hints (session capabilities)
+import std.fs
+import core.sys
+
+fn size(path: str) -> u64 uses fs {
+    match fs.read(sys.lit(path)) {
+        Ok(x) => x.len() as u64
+        Err(_) => 0
+    }
+}
+
+fn twice[T](x: T, f: fn(T) -> T) -> T { f(f(x)) }
+
+fn pure(n: u64) -> u64 { n + 1 }
+
+fn main() uses io, fs {
+    let n = size("a")
+    let m = pure(twice[u64](n, |x: u64| -> u64 x + 1))
+    let far = size(
+        "b",
+    )
+    print((n + m + far) as i64)
+}

@@ -15,7 +15,9 @@
 // Architecture: lsp_rpc (framing, JSON-RPC output), lsp_server (state, documents,
 // dispatch, publishing), lsp_features (results from an analysis), lsp_text (UTF-16 and
 // URIs), lsp_model (the analysis data), lsp_analysis (the only module that touches the
-// compiler), lsp_standin (lexical symbols for buffers that do not parse).
+// compiler), lsp_standin (lexical symbols for buffers that do not parse), lsp_edit (rename,
+// hints, lenses, quick fixes), lsp_index (the workspace's files and their symbols),
+// lsp_modules (the edits of a file rename).
 
 import core.sys
 import core.version as toolchain
@@ -262,6 +264,13 @@ fn dump(path: List[u8], lexical: bool) uses io, fs, net, clock {
     }
     for x in a.types {
         bytes.append(inout o, sys.lit("type "))
+        sp(inout o, x.span)
+        o.push(32)
+        bytes.append(inout o, x.text)
+        o.push(10)
+    }
+    for x in a.caps {
+        bytes.append(inout o, sys.lit("caps "))
         sp(inout o, x.span)
         o.push(32)
         bytes.append(inout o, x.text)

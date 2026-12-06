@@ -151,6 +151,19 @@ pub fn error(id: List[u8], code: i64, msg: List[u8]) -> List[u8] {
     o
 }
 
+/// A request of the server's own (`id` is JSON text). The client's response has no
+/// `method`; lsp_server ignores it.
+pub fn request(id: List[u8], method: str, params: List[u8]) -> List[u8] {
+    let mut o = sys.lit("{{\"jsonrpc\":\"2.0\",\"id\":")
+    bytes.append(inout o, id)
+    bytes.append(inout o, sys.lit(",\"method\":"))
+    json.quote_into(inout o, sys.lit(method))
+    bytes.append(inout o, sys.lit(",\"params\":"))
+    bytes.append(inout o, params)
+    o.push(125)
+    o
+}
+
 pub fn notification(method: str, params: List[u8]) -> List[u8] {
     let mut o = sys.lit("{{\"jsonrpc\":\"2.0\",\"method\":")
     json.quote_into(inout o, sys.lit(method))

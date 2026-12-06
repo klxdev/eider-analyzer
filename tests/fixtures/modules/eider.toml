@@ -1,0 +1,7 @@
+[package]
+name = "shop"
+version = "0.1.0"
+entry = "util.ei"
+main = "app.ei"
+# the fixture of file renames, the workspace index and the debug lenses (sessions
+# module_rename, workspace_index, debug)

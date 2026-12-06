@@ -1,0 +1,5 @@
+// a module of package `shop`: `shop.util`
+
+pub fn double(x: i32) -> i32 { x * 2 }
+
+pub fn one() -> i32 { 1 }

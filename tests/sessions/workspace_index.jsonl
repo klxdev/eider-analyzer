@@ -1,0 +1,22 @@
+# workspace/symbol over the workspace index: every .ei file under the root, open or not (fixtures/modules)
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":"file://${ROOT}/fixtures/modules","capabilities":{"workspace":{"didChangeWatchedFiles":{"dynamicRegistration":true}}}}}
+# the client registers watchers on request: the server asks for **/*.ei
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+{"jsonrpc":"2.0","id":"eider-watch","result":null}
+# no document is open: the symbols come from the files on disk
+{"jsonrpc":"2.0","id":2,"method":"workspace/symbol","params":{"query":"of"}}
+# a type with variants is an enum; a method has its type as container; constants and traits
+{"jsonrpc":"2.0","id":3,"method":"workspace/symbol","params":{"query":"a"}}
+# app.ei open: its symbols and those of the modules it imports come from the analysis, each once
+!open fixtures/modules/app.ei 1
+{"jsonrpc":"2.0","id":4,"method":"workspace/symbol","params":{"query":"of"}}
+{"jsonrpc":"2.0","id":5,"method":"workspace/symbol","params":{"query":"total"}}
+# an unsaved change: the buffer's symbols, not the file's (`total` is two lines lower)
+!change fixtures/modules/app.ei 2 fixtures/modules/app.ei.edited
+{"jsonrpc":"2.0","id":6,"method":"workspace/symbol","params":{"query":"total"}}
+# a file event marks the index for a refresh
+{"jsonrpc":"2.0","method":"workspace/didChangeWatchedFiles","params":{"changes":[{"uri":"file://${ROOT}/fixtures/modules/util.ei","type":2}]}}
+{"jsonrpc":"2.0","id":7,"method":"workspace/symbol","params":{"query":"double"}}
+{"jsonrpc":"2.0","id":8,"method":"workspace/symbol","params":{"query":"zzz"}}
+{"jsonrpc":"2.0","id":99,"method":"shutdown"}
+{"jsonrpc":"2.0","method":"exit"}

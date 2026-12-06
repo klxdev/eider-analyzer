@@ -1,0 +1,18 @@
+// `shop.lib.shapes`
+
+pub type Shape = | Square(i32) | Circle(i32)
+
+pub const SIDES: i32 = 4
+
+pub trait Area {
+    fn area(self) -> i32
+}
+
+impl Shape {
+    fn scaled(self, by: i32) -> Shape {
+        match self {
+            Square(n) => Square(n * by)
+            Circle(r) => Circle(r * by)
+        }
+    }
+}

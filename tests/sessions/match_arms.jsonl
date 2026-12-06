@@ -1,0 +1,14 @@
+# the quick fixes that add the missing arms of a non-exhaustive match (fixtures/arms.ei)
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":"file://${ROOT}/fixtures","capabilities":{}}}
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+!open fixtures/arms.ei 1
+# three values are unhandled: one arm, or all three (the message's first, then the help's in order)
+{"jsonrpc":"2.0","id":2,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file://${ROOT}/fixtures/arms.ei"},"range":{"start":{"line":7,"character":4},"end":{"line":7,"character":4}},"context":{"diagnostics":[]}}}
+# values with commas and parentheses of their own: `(Circle(_), Some(false))`
+{"jsonrpc":"2.0","id":3,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file://${ROOT}/fixtures/arms.ei"},"range":{"start":{"line":13,"character":4},"end":{"line":13,"character":4}},"context":{"diagnostics":[]}}}
+# more unhandled values than the help lists (it ends with `...`): "Add the 13 listed missing arms"
+{"jsonrpc":"2.0","id":4,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file://${ROOT}/fixtures/arms.ei"},"range":{"start":{"line":21,"character":4},"end":{"line":21,"character":4}},"context":{"diagnostics":[]}}}
+# one value is unhandled: only the single arm
+{"jsonrpc":"2.0","id":5,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file://${ROOT}/fixtures/arms.ei"},"range":{"start":{"line":27,"character":4},"end":{"line":27,"character":4}},"context":{"diagnostics":[]}}}
+{"jsonrpc":"2.0","id":99,"method":"shutdown"}
+{"jsonrpc":"2.0","method":"exit"}

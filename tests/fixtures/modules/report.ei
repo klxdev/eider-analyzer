@@ -1,0 +1,10 @@
+// imports `shop.util` and has a local named `util`: a rename of util.ei keeps the name with `as`
+import shop.util
+import shop.lib.prices as p
+
+pub fn lines(n: i32) -> i32 {
+    let util = n + 1
+    util + p.of_side(2)
+}
+
+pub fn twice(n: i32) -> i32 { util.double(n) }

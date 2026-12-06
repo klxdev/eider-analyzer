@@ -1,0 +1,14 @@
+// the entry module of package `shop`, as an unsaved buffer: the imports are two lines lower
+// than on disk and `util` is used once more
+
+import shop.util
+import shop.{
+    lib.shapes as sh,
+    lib.prices,
+}
+
+fn total(n: i32) -> i32 { util.double(n) + prices.of(sh.Square(2)) + util.one() }
+
+fn main() uses io {
+    print(total(util.one()))
+}

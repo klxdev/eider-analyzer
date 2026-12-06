@@ -2,7 +2,9 @@
 # Response times on large files: eider-lang's compiler/check.ei (~4,400 lines; as an entry
 # file it stops at E0107, `spawn` clashes with the builtin, so its references are partial)
 # for the outline, semantic tokens and folding, and compiler/main.ei, whose analysis checks
-# the whole compiler (27 modules, ~17,000 lines), for navigation. Prints the server's own
+# the whole compiler (27 modules, ~17,000 lines), for navigation, and `workspace/symbol`
+# twice, which builds the workspace index of the compiler's directory (every .ei file below
+# it, a lexical scan each) once. Prints the server's own
 # timings (`--verbose`: analysis and per-request milliseconds) and fails only if a response
 # is missing or anything takes longer than LIMIT_MS (default 90000; the analysis of the compiler takes about 10 s for check.ei and 40 s for main.ei in a VM, 8 CPUs, at Eider 0.8.1), so slow machines don't
 # make it flaky.
@@ -46,6 +48,8 @@ cat > "$T/perf.jsonl" <<EOF
 {"jsonrpc":"2.0","id":7,"method":"textDocument/references","params":{$M,"position":{$decl},"context":{"includeDeclaration":true}}}
 {"jsonrpc":"2.0","id":8,"method":"textDocument/completion","params":{$M,"position":{$call}}}
 {"jsonrpc":"2.0","id":11,"method":"textDocument/semanticTokens/full","params":{$M}}
+{"jsonrpc":"2.0","id":12,"method":"workspace/symbol","params":{"query":"demangle"}}
+{"jsonrpc":"2.0","id":13,"method":"workspace/symbol","params":{"query":"demangle"}}
 !change main.ei 2 main.ei
 {"jsonrpc":"2.0","id":9,"method":"textDocument/hover","params":{$M,"position":{$field}}}
 {"jsonrpc":"2.0","id":10,"method":"shutdown"}
@@ -61,11 +65,14 @@ responses=$(grep -c '"id":[0-9]*,"result"' "$T/perf.got")
 echo "perf: compiler/check.ei ($lines lines) and compiler/main.ei, $(wc -c < "$T/perf.in") bytes of input, wall time ${total} ms:"
 sed 's/^eider-analyzer: /  /' "$T/perf.err" | grep -v "^  opened"
 fail=0
-[ "$responses" = 11 ] || { echo "FAIL perf: $responses of 11 responses"; fail=1; }
+[ "$responses" = 13 ] || { echo "FAIL perf: $responses of 13 responses"; fail=1; }
 limit=${LIMIT_MS:-90000}
 slow=$(sed -n 's/.* \([0-9][0-9]*\) ms.*/\1/p' "$T/perf.err" | awk -v l="$limit" '$1 > l' | head -1)
 [ -z "$slow" ] || { echo "FAIL perf: something took ${slow} ms (limit $limit)"; fail=1; }
 grep -q '"id":2,"result":\[{' "$T/perf.got" || { echo "FAIL perf: no document symbols"; fail=1; }
 grep -q '"id":6,"result":{"uri":"file://${ROOT}/diag.ei"' "$T/perf.got" || { echo "FAIL perf: no definition of diag.demangle in diag.ei"; fail=1; }
+grep -q '"id":12,"result":\[{"name":"demangle"' "$T/perf.got" || { echo "FAIL perf: no workspace symbol demangle"; fail=1; }
+# the second workspace/symbol finds the index built: it scans nothing
+[ "$(grep -c 'indexed .* files' "$T/perf.err")" = 1 ] || { echo "FAIL perf: the workspace index was not built once"; fail=1; }
 [ $fail = 0 ] && echo "ok   perf"
 exit $fail

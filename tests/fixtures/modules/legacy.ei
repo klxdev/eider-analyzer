@@ -1,0 +1,4 @@
+// a quoted import (deprecated): a rename of lib/stock.ei is not rewritten here
+import "lib/stock.ei"
+
+pub fn left() -> i32 { stock.count() }

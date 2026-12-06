@@ -1,0 +1,11 @@
+// `shop.lib.prices`: it imports its neighbour by the package's name
+import shop.lib.shapes
+
+pub fn of(s: shapes.Shape) -> i32 {
+    match s {
+        shapes.Square(n) => n * 2
+        shapes.Circle(r) => r * 3
+    }
+}
+
+pub fn of_side(n: i32) -> i32 { of(shapes.Square(n)) }

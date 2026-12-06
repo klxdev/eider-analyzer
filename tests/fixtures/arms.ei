@@ -1,0 +1,37 @@
+// arms: the fixture of the quick fixes that add the missing arms of a match (session match_arms)
+
+type Shape = | Circle(r: i32) | Square(side: i32) | Tri(a: i32, b: i32) | Dot
+
+type Digit = | D0 | D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | D9 | DA | DB | DC | DD | DE | DF
+
+fn area(s: Shape) -> i32 {
+    match s {
+        Circle(r) => 3 * r * r
+    }
+}
+
+fn both(s: Shape, o: Option[bool]) -> i32 {
+    match (s, o) {
+        (Circle(r), Some(true)) => r
+        (Square(_), _) => 4
+        (Tri(_, _), _) => 3
+    }
+}
+
+fn value(d: Digit) -> i32 {
+    match d {
+        D0 => 0
+    }
+}
+
+fn one(s: Shape) -> i32 {
+    match s {
+        Circle(_) => 1
+        Square(_) => 2
+        Tri(_, _) => 3
+    }
+}
+
+fn main() uses io {
+    print(area(Dot) + both(Dot, None) + value(D1) + one(Dot))
+}
