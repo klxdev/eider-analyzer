@@ -4,6 +4,10 @@ eider-analyzer's versions. It ships with the Eider toolchain: its MAJOR.MINOR is
 toolchain's (eider-lang's `VERSION`), its PATCH its own; before 1.0 a MINOR may break
 compatibility. The release process is eider-lang's `docs/site/tooling/releases.md`.
 
+## Unreleased (0.10.0)
+
+- **Eider 0.10's words.** Completion offers `methods` (reflection over methods), `gen` and `yield` (generators). A `gen fn` is one symbol in the outline, with its parameters and locals (the compiler's `ide.analyze` no longer lists the record and impl it stands for).
+
 ## 0.9.0
 
 The editor features that were still missing after 0.7.1 (eider-lang#208). They need the Eider 0.9 compiler: `ide.analyze` reports the capabilities of each call (`caps`), and the help of E0101 lists the other unhandled values.

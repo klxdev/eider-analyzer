@@ -932,7 +932,9 @@ fn keywords() -> List[List[u8]] {
         // C8.29: words at the start of a statement
         "defer", "errdefer",
         // comptime reflection (eider-lang docs/compiler.md, "C8.41", "C8.42")
-        "fields", "variants", "has_attr", "is_enum_type"] { out.push(sys.lit(w)) }
+        "fields", "variants", "has_attr", "is_enum_type",
+        // 0.10: reflection over methods ("C8.111"), generators ("C8.112")
+        "methods", "gen", "yield"] { out.push(sys.lit(w)) }
     out
 }
 
