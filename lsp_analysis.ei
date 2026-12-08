@@ -618,6 +618,11 @@ fn file_of(id: u32, src: List[u8], lx: lex.Lexed) -> standin.File {
                 kind = standin.TK_STR
                 sym = t.val as u32
             }
+            // a byte string `b"..."` (eider-lang #266) is a string literal to the stand-in
+            lex.BStr => {
+                kind = standin.TK_STR
+                sym = t.val as u32
+            }
             lex.Int => { kind = standin.TK_INT }
             // a float literal is a numeric literal to the stand-in too (eider-lang #43)
             lex.Float => { kind = standin.TK_INT }
