@@ -198,7 +198,7 @@ sh tests/run.sh                                      # build, then the tests
 The toolchain is the one [`eider`](https://github.com/klxdev/eider-lang/blob/main/docs/site/tooling/eider.md)
 picks (`scripts/env.sh`): `$EIDER_TOOLCHAIN` (an installed toolchain's directory, or an
 eider-lang checkout for unreleased work), else the installed release for `eider.toml`'s
-`eider = "0.9"` (what `eider toolchain show` prints here). Install `eider` and the latest
+`eider = "0.10"` (what `eider toolchain show` prints here). Install `eider` and the latest
 toolchain with eider-lang's `install.sh --toolchain`; without either, the scripts stop with
 exit 2 and say so. The analyzer imports the compiler's modules (`import eiderc.ide`), so the
 toolchain must have `compiler/`: an eider-lang checkout does, and release toolchains do from
@@ -236,7 +236,7 @@ fetches and hash-checks); else GitHub. With the override at the locked release,
 eider-analyzer ships with the Eider toolchain: its MAJOR.MINOR is always the toolchain's,
 its PATCH its own, for fixes between toolchain releases. `scripts/build.sh` stops (exit 2)
 when the toolchain's `VERSION` has another MAJOR.MINOR, or none; `eider.toml`'s
-`eider = "0.9"` makes the compiler say the same (E0811). `lsp_version.ei`, `eider.toml` and
+`eider = "0.10"` makes the compiler say the same (E0811). `lsp_version.ei`, `eider.toml` and
 `.claude-plugin/marketplace.json` carry the version too: `scripts/version.sh check` says
 whether they agree with `VERSION` (eider-lang's `scripts/check-tools.sh` runs it),
 `scripts/version.sh sync` writes `VERSION` into them. Releases are cut from eider-lang
