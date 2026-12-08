@@ -4,6 +4,12 @@ eider-analyzer's versions. It ships with the Eider toolchain: its MAJOR.MINOR is
 toolchain's (eider-lang's `VERSION`), its PATCH its own; before 1.0 a MINOR may break
 compatibility. The release process is eider-lang's `docs/site/tooling/releases.md`.
 
+## 0.10.1
+
+For Eider 0.10.1.
+
+- A byte string `b"..."` (eider-lang #266) is a string literal to the stand-in parser, as other string literals are. Needs the compiler sources of Eider 0.10.1 or later (`lex.BStr`).
+
 ## 0.10.0
 
 - **Eider 0.10's words.** Completion offers `methods` (reflection over methods), `gen` and `yield` (generators). A `gen fn` is one symbol in the outline, with its parameters and locals (the compiler's `ide.analyze` no longer lists the record and impl it stands for).
