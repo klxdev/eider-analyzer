@@ -4,6 +4,12 @@ eider-analyzer's versions. It ships with the Eider toolchain: its MAJOR.MINOR is
 toolchain's (eider-lang's `VERSION`), its PATCH its own; before 1.0 a MINOR may break
 compatibility. The release process is eider-lang's `docs/site/tooling/releases.md`.
 
+## 0.10.2
+
+For Eider 0.10.2.
+
+- No change to the analyzer. The recorded completion list of the tests has the modules Eider 0.10.2 adds (`core.osadmin`, `std.btree`, `std.namespace`, `std.netlink`, `std.regex`, `std.tun`, `std.unicode`).
+
 ## 0.10.1
 
 For Eider 0.10.1.
