@@ -4,6 +4,12 @@ eider-analyzer's versions. It ships with the Eider toolchain: its MAJOR.MINOR is
 toolchain's (eider-lang's `VERSION`), its PATCH its own; before 1.0 a MINOR may break
 compatibility. The release process is eider-lang's `docs/site/tooling/releases.md`.
 
+## 0.10.3
+
+For Eider 0.10.3.
+
+- No change to the analyzer. The recorded symbols of `std/fs` in the tests have the functions Eider 0.10.3 adds (`read_text`, `write_text`).
+
 ## 0.10.2
 
 For Eider 0.10.2.
