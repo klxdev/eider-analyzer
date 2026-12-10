@@ -4,6 +4,12 @@ eider-analyzer's versions. It ships with the Eider toolchain: its MAJOR.MINOR is
 toolchain's (eider-lang's `VERSION`), its PATCH its own; before 1.0 a MINOR may break
 compatibility. The release process is eider-lang's `docs/site/tooling/releases.md`.
 
+## 0.10.4
+
+For Eider 0.10.5.
+
+- No change to the analyzer. The recorded list of std modules in the tests has the module Eider 0.10.5 adds (`std.regex_data`, the tables of the regex Unicode classes).
+
 ## 0.10.3
 
 For Eider 0.10.3.
