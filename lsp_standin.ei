@@ -1006,7 +1006,7 @@ fn fields(inout s: St, a: usize, b: usize, owner: u32, own: u32, public: bool) {
     }
 }
 
-/// A constant: an item of the module or, in an `impl T` (docs/compiler.md, "C8.126"), a member of
+/// A constant: an item of the module or, in an `impl T` (docs/compiler.md, "C8.127"), a member of
 /// T, as a method is.
 fn const_item(inout s: St, start: usize, kw: usize, top: Ctx, public: bool) {
     if !is_name(s, kw + 1) {

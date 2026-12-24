@@ -1,4 +1,4 @@
-# constants on types (eider-lang docs/compiler.md, "C8.126"; fixtures/type_consts.ei): no diagnostics;
+# constants on types (eider-lang docs/compiler.md, "C8.127"; fixtures/type_consts.ei): no diagnostics;
 # the outline has them in their type
 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":"file://${ROOT}/fixtures","capabilities":{}}}
 {"jsonrpc":"2.0","method":"initialized","params":{}}

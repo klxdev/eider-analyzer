@@ -145,7 +145,7 @@ trait Shape {
 
 fn total(shapes: List[dyn Shape], one: dyn Shape) -> i64 { one.area() }
 
-// C8.126: constants of a type, and a numeric type's limits
+// C8.127: constants of a type, and a numeric type's limits
 impl Ones {
     pub const FIRST: Ones = comptime Ones(1)
     const TOP: i32 = i32.MAX

@@ -1093,12 +1093,12 @@ fn members(inout o: List[u8], inout seen: List[List[u8]], r: Res, recv: List[u8]
     }
 }
 
-/// A constant of a type (eider-lang docs/compiler.md, "C8.126"), read as `Type.NAME`: not an item
+/// A constant of a type (eider-lang docs/compiler.md, "C8.127"), read as `Type.NAME`: not an item
 /// of its module.
 fn type_const(s: m.Symbol) -> bool { s.kind == m.SK_CONST && s.container != m.NONE }
 
 /// The names of the limits the compiler gives a built-in numeric type (`u32.MAX`, `f64.EPSILON`:
-/// eider-lang docs/compiler.md, "C8.126"); none for another name.
+/// eider-lang docs/compiler.md, "C8.127"); none for another name.
 fn num_limits(ty: List[u8]) -> List[List[u8]] {
     let mut out: List[List[u8]] = List.new()
     for n in ["i16", "i32", "i64", "u8", "u16", "u32", "u64", "usize"] {

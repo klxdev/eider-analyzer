@@ -1,4 +1,4 @@
-// constants on types and the numeric types' limits (eider-lang docs/compiler.md, "C8.126";
+// constants on types and the numeric types' limits (eider-lang docs/compiler.md, "C8.127";
 // #295, #292): no diagnostics
 type Ticks = distinct i64
 
