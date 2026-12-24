@@ -1,0 +1,26 @@
+// constants on types and the numeric types' limits (eider-lang docs/compiler.md, "C8.126";
+// #295, #292): no diagnostics
+type Ticks = distinct i64
+
+impl Ticks {
+    /// no time
+    pub const ZERO: Ticks = 0
+    const DAY: Ticks = 86400
+
+    fn is_day(self) -> bool { self == Ticks.DAY }
+}
+
+const LAST: u32 = u32.MAX
+
+fn name(t: Ticks, n: u32) -> str {
+    match t {
+        Ticks.ZERO => { return "zero" }
+        _ => {}
+    }
+    match n {
+        u32.MAX => "last"
+        _ => "other"
+    }
+}
+
+fn main() uses io { print(name(Ticks.ZERO, LAST)) }

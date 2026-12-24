@@ -156,7 +156,7 @@ type St = {
     /// token indexes that are declaration names (not references)
     decl_tok: Map[u32, bool],
     imports: List[Import],
-    /// methods of `impl` blocks waiting for their type: method symbol * 2^32 + type name id
+    /// methods and constants of `impl` blocks waiting for their type: symbol * 2^32 + type name id
     pend: List[u64],
     /// the aliases of package namespaces (`std` of `import std`)
     nss: List[u32],
@@ -329,7 +329,7 @@ fn line_end_tok(s: St, i: usize) -> usize {
 // ---- recording
 
 /// A declaration named by token `at`. `ty`/`tn`: its type text and head name id; `own`: the
-/// name id of the type it is a member of (fields and methods).
+/// name id of the type it is a member of (fields, methods and the constants of a type).
 fn add_sym(inout s: St, kind: u32, at: usize, full: m.Span, container: u32, detail: List[u8], ty: List[u8], tn: u32, own: u32, public: bool) -> u32 {
     let sp = tspan(s, at)
     let name_id = tk(s, at).sym
@@ -344,7 +344,8 @@ fn add_sym(inout s: St, kind: u32, at: usize, full: m.Span, container: u32, deta
     let id = (s.out.symbols.len() - 1) as u32
     s.decl_tok.insert(at as u32, true)
     if ty.len() > 0 && kind != m.SK_FN && kind != m.SK_METHOD { s.out.types.push(m.TypeAt(sp, ty)) }
-    if kind == m.SK_FIELD || kind == m.SK_METHOD {
+    let of_type = kind == m.SK_CONST && own != m.NONE
+    if kind == m.SK_FIELD || kind == m.SK_METHOD || of_type {
         let prev = match s.out.members.get(name_id) {
             Some(x) => x
             None => m.NONE
@@ -353,7 +354,7 @@ fn add_sym(inout s: St, kind: u32, at: usize, full: m.Span, container: u32, deta
         s.out.members.insert(name_id, id)
     }
     let item = kind == m.SK_TYPE || kind == m.SK_VARIANT || kind == m.SK_FN || kind == m.SK_CONST || kind == m.SK_TRAIT || kind == m.SK_MODULE
-    if item && kind_at(s, at) == TK_IDENT {
+    if item && !of_type && kind_at(s, at) == TK_IDENT {
         let key = (s.f.id as u64) * 4294967296 + (name_id as u64)
         if s.out.top.get(key).is_none() { s.out.top.insert(key, id) }
     }
@@ -525,7 +526,7 @@ fn item(inout s: St) {
             type_item(inout s, start, i, public)
         }
     } else if is_kw(s, i, K_CONST) {
-        const_item(inout s, start, i, public)
+        const_item(inout s, start, i, top, public)
     } else if is_kw(s, i, K_TRAIT) {
         trait_item(inout s, start, i, public)
     } else if is_kw(s, i, K_IMPL) {
@@ -1005,7 +1006,9 @@ fn fields(inout s: St, a: usize, b: usize, owner: u32, own: u32, public: bool) {
     }
 }
 
-fn const_item(inout s: St, start: usize, kw: usize, public: bool) {
+/// A constant: an item of the module or, in an `impl T` (docs/compiler.md, "C8.126"), a member of
+/// T, as a method is.
+fn const_item(inout s: St, start: usize, kw: usize, top: Ctx, public: bool) {
     if !is_name(s, kw + 1) {
         s.i = kw + 1
         return
@@ -1020,7 +1023,9 @@ fn const_item(inout s: St, start: usize, kw: usize, public: bool) {
     let e = line_end_tok(s, kw)
     let full = range(s, start, e)
     let d = flat(s, start, e)
-    add_sym(inout s, m.SK_CONST, kw + 1, full, m.NONE, d, ty, tn, m.NONE, public)
+    let own = if top.kind == C_IMPL { top.tname } else { m.NONE }
+    let id = add_sym(inout s, m.SK_CONST, kw + 1, full, m.NONE, d, ty, tn, own, public)
+    if own != m.NONE { s.pend.push((id as u64) * 4294967296 + (own as u64)) }
     s.i = e + 1
 }
 
@@ -1198,7 +1203,7 @@ fn closure_params(inout s: St, i: usize) {
     s.i = close_at + 1
 }
 
-/// Methods of `impl T` get T's symbol as their container: T declared in this file, else in
+/// Methods and constants of `impl T` get T's symbol as their container: T declared in this file, else in
 /// an imported one.
 fn fix_impls(inout s: St, modules: List[ModFile]) {
     for p in s.pend {

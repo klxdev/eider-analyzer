@@ -1,0 +1,25 @@
+# constants on types (eider-lang docs/compiler.md, "C8.126"; fixtures/type_consts.ei): no diagnostics;
+# the outline has them in their type
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":"file://${ROOT}/fixtures","capabilities":{}}}
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+!open fixtures/type_consts.ei 1
+{"jsonrpc":"2.0","id":2,"method":"textDocument/documentSymbol","params":{"textDocument":{"uri":"file://${ROOT}/fixtures/type_consts.ei"}}}
+# hover, definition and references of `Ticks.DAY` (an expression) and `Ticks.ZERO` (a pattern)
+{"jsonrpc":"2.0","id":3,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://${ROOT}/fixtures/type_consts.ei"},"position":{"line":9,"character":45}}}
+{"jsonrpc":"2.0","id":4,"method":"textDocument/definition","params":{"textDocument":{"uri":"file://${ROOT}/fixtures/type_consts.ei"},"position":{"line":9,"character":45}}}
+{"jsonrpc":"2.0","id":5,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://${ROOT}/fixtures/type_consts.ei"},"position":{"line":16,"character":15}}}
+{"jsonrpc":"2.0","id":6,"method":"textDocument/definition","params":{"textDocument":{"uri":"file://${ROOT}/fixtures/type_consts.ei"},"position":{"line":16,"character":15}}}
+{"jsonrpc":"2.0","id":7,"method":"textDocument/references","params":{"textDocument":{"uri":"file://${ROOT}/fixtures/type_consts.ei"},"position":{"line":16,"character":15},"context":{"includeDeclaration":true}}}
+# hover on `u32.MAX`: in a constant, in a pattern
+{"jsonrpc":"2.0","id":8,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://${ROOT}/fixtures/type_consts.ei"},"position":{"line":12,"character":23}}}
+{"jsonrpc":"2.0","id":9,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://${ROOT}/fixtures/type_consts.ei"},"position":{"line":20,"character":13}}}
+# the buffer mid-edit: `Ticks.` its constants and methods, `u32.` and `f64.MIN` the limits, a parameter
+# named `u16` keeps its type's members, and a bare name is no constant of a type
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://${ROOT}/fixtures/edit.ei","languageId":"eider","version":1,"text":"type Ticks = distinct i64\n\nimpl Ticks {\n    pub const ZERO: Ticks = 0\n    const DAY: Ticks = 86400\n    fn is_day(self) -> bool { self == Ticks.DAY }\n}\n\nfn f(u16: Ticks) {\n    Ticks.\n    u32.\n    f64.MIN\n    u16.\n    DA\n}\n"}}}
+{"jsonrpc":"2.0","id":10,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://${ROOT}/fixtures/edit.ei"},"position":{"line":9,"character":10}}}
+{"jsonrpc":"2.0","id":11,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://${ROOT}/fixtures/edit.ei"},"position":{"line":10,"character":8}}}
+{"jsonrpc":"2.0","id":12,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://${ROOT}/fixtures/edit.ei"},"position":{"line":11,"character":11}}}
+{"jsonrpc":"2.0","id":13,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://${ROOT}/fixtures/edit.ei"},"position":{"line":12,"character":8}}}
+{"jsonrpc":"2.0","id":14,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://${ROOT}/fixtures/edit.ei"},"position":{"line":13,"character":6}}}
+{"jsonrpc":"2.0","id":99,"method":"shutdown"}
+{"jsonrpc":"2.0","method":"exit"}

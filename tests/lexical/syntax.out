@@ -135,6 +135,9 @@ sym 131 parameter self 0:143:13-143:17 0:143:13-143:17 in 130 | self
 sym 132 function total 0:146:4-146:9 0:146:1-146:72 in - | fn total(shapes: List[dyn Shape], one: dyn Shape) -> i64
 sym 133 parameter shapes 0:146:10-146:16 0:146:10-146:16 in 132 | shapes: List[dyn Shape]
 sym 134 parameter one 0:146:35-146:38 0:146:35-146:38 in 132 | one: dyn Shape
+sym 135 constant FIRST 0:150:15-150:20 0:150:5-150:45 in 113 | pub const FIRST: Ones = comptime Ones(1)
+sym 136 constant TOP 0:151:11-151:14 0:151:5-151:29 in 113 | const TOP: i32 = i32.MAX
+sym 137 function first 0:154:4-154:9 0:154:1-154:46 in - | fn first() -> i32
 ref 0:8:32-8:39 -> 51
 ref 0:12:18-12:22 -> 57
 ref 0:13:21-13:25 -> 57
@@ -230,6 +233,14 @@ ref 0:146:27-146:32 -> 129
 ref 0:146:44-146:49 -> 129
 ref 0:146:60-146:63 -> 134
 ref 0:146:64-146:68 -> 130
+ref 0:149:6-149:10 -> 113
+ref 0:150:22-150:26 -> 113
+ref 0:150:38-150:42 -> 113
+ref 0:154:21-154:25 -> 113
+ref 0:154:26-154:31 -> 135
+ref 0:154:32-154:33 -> 114
+ref 0:154:36-154:40 -> 113
+ref 0:154:41-154:44 -> 136
 type 1:100:22-100:32 i64
 type 1:100:39-100:50 i64
 type 1:100:57-100:67 i64
@@ -273,6 +284,8 @@ type 0:140:33-140:34 fn() uses io + clock
 type 0:143:13-143:17 Self
 type 0:146:10-146:16 List[dyn Shape]
 type 0:146:35-146:38 dyn Shape
+type 0:150:15-150:20 Ones
+type 0:151:11-151:14 i32
 type 0:19:45-19:50 i32
 type 0:23:8-23:9 i32
 type 0:23:27-23:28 i32
@@ -308,3 +321,6 @@ type 0:135:28-135:29 f32
 type 0:137:28-137:29 f64
 type 0:140:67-140:68 fn() uses E
 type 0:146:60-146:63 dyn Shape
+type 0:154:26-154:31 Ones
+type 0:154:32-154:33 i32
+type 0:154:41-154:44 i32

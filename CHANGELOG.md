@@ -4,6 +4,16 @@ eider-analyzer's versions. It ships with the Eider toolchain: its MAJOR.MINOR is
 toolchain's (eider-lang's `VERSION`), its PATCH its own; before 1.0 a MINOR may break
 compatibility. The release process is eider-lang's `docs/site/tooling/releases.md`.
 
+## Unreleased
+
+For Eider 0.10.7.
+
+- Constants of a type (eider-lang #295): `Duration.` completes them (another module's when they are `pub`), and
+  hover, go to definition, references and the outline know them as members of the type; a bare name or
+  `module.` doesn't offer them. The stand-in parser reads them too.
+- `u32.`, `f64.` and the other numeric types complete their limits (eider-lang #292), and hover on
+  `u32.MAX` shows it.
+
 ## 0.10.4
 
 For Eider 0.10.5.
