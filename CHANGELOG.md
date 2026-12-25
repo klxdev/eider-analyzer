@@ -4,6 +4,10 @@ eider-analyzer's versions. It ships with the Eider toolchain: its MAJOR.MINOR is
 toolchain's (eider-lang's `VERSION`), its PATCH its own; before 1.0 a MINOR may break
 compatibility. The release process is eider-lang's `docs/site/tooling/releases.md`.
 
+## Unreleased
+
+- Licensed under the Apache License, Version 2.0, as the other Eider repositories are. Up to 0.10.5 the licence is MIT.
+
 ## 0.10.5
 
 For Eider 0.10.7.

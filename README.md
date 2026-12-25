@@ -331,6 +331,6 @@ the files that changed; `tests/perf.sh` prints the time of every request on
 the toolchain's `compiler/check.ei` and `compiler/main.ei` (the whole compiler), and of building the workspace
 index of the compiler's directory.
 
-## License
+## Licence
 
-MIT (LICENSE).
+Copyright 2026 klxdev. Licensed under the [Apache License, Version 2.0](LICENSE).
